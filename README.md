@@ -502,6 +502,7 @@ The following attributes can be applied to properties in your model
 
 Do you have a comprehensive list of examples?
 ---------------------
-Dapper.MoCRUD has a basic test suite in the [test project](https://github.com/ericdc1/dapper.MoCRUD/blob/master/Dapper.MoCRUDTests/Tests.cs)
+Dapper.MoCRUD has a basic test suite in the [test project](https://github.com/idas4you/Dapper.MoCRUD/blob/master/Dapper.moCRUDTests/Tests.cs)
+                                                          
 
 
