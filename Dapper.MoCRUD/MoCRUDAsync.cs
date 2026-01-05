@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics;
@@ -8,12 +8,12 @@ using System.Text;
 using System.Threading.Tasks;
 using static Dapper.SqlMapper;
 
-namespace Dapper
+namespace Dapper.Mo
 {
     /// <summary>
     /// Main class for Dapper.SimpleCRUD extensions
     /// </summary>
-    public static partial class MoCRUD
+    public static partial class CRUD
     {
         /// <summary>
         /// <para>By default queries the table matching the class name asynchronously </para>
@@ -133,11 +133,11 @@ namespace Dapper
         /// <param name="transaction"></param>
         /// <param name="commandTimeout"></param>
         /// <returns>Gets a list of entities with optional exact match where conditions</returns>
-        public static Task<IEnumerable<T>> GetListPagedAsync<T>(this IDbConnection connection, int pageNumber, int rowsPerPage, string conditions, string orderby, object parameters = null, IDbTransaction transaction = null, int? commandTimeout = null)
+        public static async Task<IEnumerable<T>> GetListPagedAsync<T>(this IDbConnection connection, int pageNumber, int rowsPerPage, string conditions = "", object parameters = null, string orderby = "", IDbTransaction transaction = null, int? commandTimeout = null)
         {
             string query = getListPaged<T>(pageNumber, rowsPerPage, conditions, ref orderby);
 
-            return connection.QueryAsync<T>(query, parameters, transaction, commandTimeout);
+            return await connection.QueryAsync<T>(query, parameters, transaction, commandTimeout);
         }
 
         /// <summary>
@@ -154,9 +154,9 @@ namespace Dapper
         /// <param name="transaction"></param>
         /// <param name="commandTimeout"></param>
         /// <returns>The ID (primary key) of the newly inserted record if it is identity using the int? type, otherwise null</returns>
-        public static Task<int?> InsertAsync<TEntity>(this IDbConnection connection, TEntity entityToInsert, IDbTransaction transaction = null, int? commandTimeout = null)
+        public static async Task<int?> InsertAsync<TEntity>(this IDbConnection connection, TEntity entityToInsert, IDbTransaction transaction = null, int? commandTimeout = null)
         {
-            return InsertAsync<int?, TEntity>(connection, entityToInsert, transaction, commandTimeout);
+            return await InsertAsync<int?, TEntity>(connection, entityToInsert, transaction, commandTimeout);
         }
 
         /// <summary>
@@ -177,7 +177,7 @@ namespace Dapper
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return await (Task<TKey>)typeof(MoCRUD)
+                return await (Task<TKey>)typeof(CRUD)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(InsertAsync) && methodInfo.GetGenericArguments().Count() == 2).Single()
                     .MakeGenericMethod(new Type[] { typeof(TKey), entityToInsert.GetType() })
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
@@ -194,10 +194,9 @@ namespace Dapper
                 return (TKey)idProps.First().GetValue(entityToInsert, null);
             }
 
-            var r = await connection.QueryAsync(sql, entityToInsert, transaction, commandTimeout);
-            return (TKey)r.First().id;
+            return await connection.ExecuteScalarAsync<TKey>(sql, entityToInsert, transaction, commandTimeout);
         }
-        
+
         /// <summary>
         ///  <para>Updates a record or records in the database asynchronously</para>
         ///  <para>By default updates records in the table matching the class name</para>
@@ -216,9 +215,9 @@ namespace Dapper
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                var test = typeof(MoCRUD).GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1).ToList();
+                var test = typeof(CRUD).GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1).ToList();
 
-                return await(Task<int>)typeof(MoCRUD)
+                return await (Task<int>)typeof(CRUD)
                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1 && methodInfo.GetParameters().Length == 5).Single()
                    .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                    .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout, token });
@@ -233,7 +232,7 @@ namespace Dapper
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return await(Task<int>)typeof(MoCRUD)
+                return await (Task<int>)typeof(CRUD)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1).Single()
                     .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });
@@ -241,7 +240,7 @@ namespace Dapper
 
             string sql = update(entityToUpdate, properties);
 
-            return connection.Execute(sql, entityToUpdate, transaction, commandTimeout);
+            return await connection.ExecuteAsync(new CommandDefinition(sql, entityToUpdate, transaction, commandTimeout));
         }
 
         /// <summary>

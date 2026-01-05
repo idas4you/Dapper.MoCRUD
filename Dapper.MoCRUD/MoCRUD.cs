@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.Logging;
+using Dapper.Mo.Attributes;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -8,15 +9,15 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 
-namespace Dapper
+namespace Dapper.Mo
 {
     /// <summary>
     /// Main class for Dapper.SimpleCRUD extensions
     /// </summary>
-    public static partial class MoCRUD
+    public static partial class CRUD
     {
 
-        static MoCRUD()
+        static CRUD()
         {
             SetDialect(_dialect);
         }
@@ -111,6 +112,13 @@ namespace Dapper
                     _encapsulation = "\"{0}\"";
                     _getIdentitySql = string.Format("SELECT CAST(IDENTITY_VAL_LOCAL() AS DEC(31,0)) AS \"id\" FROM SYSIBM.SYSDUMMY1");
                     _getPagedListSql = "Select * from (Select {SelectColumns}, row_number() over(order by {OrderBy}) as PagedNumber from {TableName} {WhereClause} Order By {OrderBy}) as t where t.PagedNumber between (({PageNumber}-1) * {RowsPerPage} + 1) AND ({PageNumber} * {RowsPerPage})";
+                    break;
+                case Dialect.SQLServer2012:
+                    _dialect = Dialect.SQLServer2012;
+                    _paramPrefix = "@";
+                    _encapsulation = "[{0}]";
+                    _getIdentitySql = string.Format("SELECT CAST(SCOPE_IDENTITY() AS BIGINT) AS [id]");
+                    _getPagedListSql = "Select {SelectColumns} from {TableName} {WhereClause} Order By {OrderBy} OFFSET {Offset} ROWS FETCH NEXT {RowsPerPage} ROWS ONLY";
                     break;
                 default:
                     _dialect = Dialect.SQLServer;
@@ -344,18 +352,6 @@ namespace Dapper
             return sql;
         }
 
-        /// <summary>
-        /// <para>By default queries the table matching the class name</para>
-        /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
-        /// <para>Returns a list of all entities</para>
-        /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="connection"></param>
-        /// <returns>Gets a list of all entities</returns>
-        public static IEnumerable<T> GetList<T>(this IDbConnection connection)
-        {
-            return connection.GetList<T>(new { });
-        }
 
         /// <summary>
         /// <para>By default queries the table matching the class name</para>
@@ -457,7 +453,7 @@ namespace Dapper
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (TKey)typeof(MoCRUD)
+                return (TKey)typeof(CRUD)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Insert) && methodInfo.GetGenericArguments().Count() == 2).Single()
                     .MakeGenericMethod(new Type[] { typeof(TKey), entityToInsert.GetType() })
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
@@ -554,7 +550,7 @@ namespace Dapper
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (int)typeof(MoCRUD)
+                return (int)typeof(CRUD)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1 && methodInfo.GetParameters().Length == 4).Single()
                     .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                     .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout });
@@ -613,7 +609,7 @@ namespace Dapper
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (int)typeof(MoCRUD)
+                return (int)typeof(CRUD)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1).Single()
                     .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });
@@ -767,7 +763,9 @@ namespace Dapper
 
             dynParms = new DynamicParameters();
             if (idProps.Count == 1)
+            {
                 dynParms.Add(_paramPrefix + idProps.First().Name, id);
+            }
             else
             {
                 foreach (var prop in idProps)
@@ -1214,7 +1212,24 @@ namespace Dapper
             return columnName;
         }
 
-        private static string Encapsulate(string databaseword)
+        public static string GetColumnName(Type type, string name)
+        {
+            string columnName, key = string.Format("{0}.{1}", type, name);
+
+            if (ColumnNames.TryGetValue(key, out columnName))
+            {
+                return columnName;
+            }
+
+            PropertyInfo propertyInfo = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            columnName = _columnNameResolver.ResolveColumnName(propertyInfo);
+
+            ColumnNames.AddOrUpdate(key, columnName, (t, v) => columnName);
+
+            return columnName;
+        }
+
+        public static string Encapsulate(string databaseword)
         {
             return string.Format(_encapsulation, databaseword);
         }
@@ -1243,6 +1258,7 @@ namespace Dapper
         public enum Dialect
         {
             SQLServer,
+            SQLServer2012,
             PostgreSQL,
             SQLite,
             MySQL,
@@ -1323,158 +1339,6 @@ namespace Dapper
             }
         }
     }
-
-    /// <summary>
-    /// Optional Table attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify the table name of a poco
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Class)]
-    public class TableAttribute : Attribute
-    {
-        /// <summary>
-        /// Optional Table attribute.
-        /// </summary>
-        /// <param name="tableName"></param>
-        public TableAttribute(string tableName)
-        {
-            Name = tableName;
-        }
-        /// <summary>
-        /// Name of the table
-        /// </summary>
-        public string Name { get; private set; }
-        /// <summary>
-        /// Name of the schema
-        /// </summary>
-        public string Schema { get; set; }
-    }
-
-    /// <summary>
-    /// Optional Column attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify the table name of a poco
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class ColumnAttribute : Attribute
-    {
-        /// <summary>
-        /// Optional Column attribute.
-        /// </summary>
-        /// <param name="columnName"></param>
-        public ColumnAttribute(string columnName)
-        {
-            Name = columnName;
-        }
-        /// <summary>
-        /// Name of the column
-        /// </summary>
-        public string Name { get; private set; }
-    }
-
-    /// <summary>
-    /// Optional Key attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify the Primary Key of a poco
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class KeyAttribute : Attribute
-    {
-    }
-
-    /// <summary>
-    /// Specifies Key attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify the Primary Key of a poco
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class ExplicitKeyAttribute : Attribute
-    {
-    }
-
-    /// <summary>
-    /// Optional NotMapped attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify that the property is not mapped
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class NotMappedAttribute : Attribute
-    {
-    }
-
-    /// <summary>
-    /// Optional Key attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify a required property of a poco
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class RequiredAttribute : Attribute
-    {
-    }
-
-    /// <summary>
-    /// Optional Editable attribute.
-    /// You can use the System.ComponentModel.DataAnnotations version in its place to specify the properties that are editable
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class EditableAttribute : Attribute
-    {
-        /// <summary>
-        /// Optional Editable attribute.
-        /// </summary>
-        /// <param name="iseditable"></param>
-        public EditableAttribute(bool iseditable)
-        {
-            AllowEdit = iseditable;
-        }
-        /// <summary>
-        /// Does this property persist to the database?
-        /// </summary>
-        public bool AllowEdit { get; private set; }
-    }
-
-    /// <summary>
-    /// Optional Readonly attribute.
-    /// You can use the System.ComponentModel version in its place to specify the properties that are editable
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class ReadOnlyAttribute : Attribute
-    {
-        /// <summary>
-        /// Optional ReadOnly attribute.
-        /// </summary>
-        /// <param name="isReadOnly"></param>
-        public ReadOnlyAttribute(bool isReadOnly)
-        {
-            IsReadOnly = isReadOnly;
-        }
-        /// <summary>
-        /// Does this property persist to the database?
-        /// </summary>
-        public bool IsReadOnly { get; private set; }
-    }
-
-    /// <summary>
-    /// Optional IgnoreSelect attribute.
-    /// Custom for Dapper.SimpleCRUD to exclude a property from Select methods
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class IgnoreSelectAttribute : Attribute
-    {
-    }
-
-    /// <summary>
-    /// Optional IgnoreInsert attribute.
-    /// Custom for Dapper.SimpleCRUD to exclude a property from Insert methods
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class IgnoreInsertAttribute : Attribute
-    {
-    }
-
-    /// <summary>
-    /// Optional IgnoreUpdate attribute.
-    /// Custom for Dapper.SimpleCRUD to exclude a property from Update methods
-    /// </summary>
-    [AttributeUsage(AttributeTargets.Property)]
-    public class IgnoreUpdateAttribute : Attribute
-    {
-    }
-
 }
 
 internal static class TypeExtension
