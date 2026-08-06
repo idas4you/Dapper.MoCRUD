@@ -1,5 +1,4 @@
-﻿using System.ComponentModel;
-using System.Data;
+﻿using System.Data;
 using System.Data.SqlClient;
 using System.Diagnostics;
 using System.Linq;
@@ -9,6 +8,8 @@ using System.Data.SQLite;
 using MySql.Data.MySqlClient;
 using Npgsql;
 using IBM.Data.DB2.Core;
+using Dapper.MoCrud;
+using Dapper.MoCrud.Attributes;
 
 namespace Dapper.MoCRUDTests
 {
@@ -21,7 +22,6 @@ namespace Dapper.MoCRUDTests
         public int Age { get; set; }
     }
 
-    //For .Net 4.5> [System.ComponentModel.DataAnnotations.Schema.Table("Users")]  or the attribute built into SimpleCRUD
     [Table("Users")]
     public class User : UserEditableSettings
     {
@@ -183,40 +183,40 @@ namespace Dapper.MoCRUDTests
 
     public class Tests
     {
-        public Tests(MoCRUD.Dialect dbtype)
+        public Tests(CrudHelper.Dialect dbtype)
         {
             _dbtype = dbtype;
         }
-        private MoCRUD.Dialect _dbtype;
+        private CrudHelper.Dialect _dbtype;
 
         private IDbConnection GetOpenConnection()
         {
 
             IDbConnection connection;
-            if (_dbtype == MoCRUD.Dialect.PostgreSQL)
+            if (_dbtype == CrudHelper.Dialect.PostgreSQL)
             {
                 connection = new NpgsqlConnection(String.Format("Server={0};Port={1};User Id={2};Password={3};Database={4};", "localhost", "5432", "postgres", "postgrespass", "testdb"));
-                MoCRUD.SetDialect(MoCRUD.Dialect.PostgreSQL);
+                CrudHelper.SetDialect(CrudHelper.Dialect.PostgreSQL);
             }
-            else if (_dbtype == MoCRUD.Dialect.SQLite)
+            else if (_dbtype == CrudHelper.Dialect.SQLite)
             {
                 connection = new SQLiteConnection("Data Source=MyDatabase.sqlite;Version=3;");
-                MoCRUD.SetDialect(MoCRUD.Dialect.SQLite);
+                CrudHelper.SetDialect(CrudHelper.Dialect.SQLite);
             }
-            else if (_dbtype == MoCRUD.Dialect.MySQL)
+            else if (_dbtype == CrudHelper.Dialect.MySQL)
             {
                 connection = new MySqlConnection(String.Format("Server={0};Port={1};User Id={2};Password={3};Database={4};", "localhost", "3306", "root", "admin", "testdb"));
-                MoCRUD.SetDialect(MoCRUD.Dialect.MySQL);
+                CrudHelper.SetDialect(CrudHelper.Dialect.MySQL);
             }
-            else if (_dbtype == MoCRUD.Dialect.DB2)
+            else if (_dbtype == CrudHelper.Dialect.DB2)
             {
                 connection = new DB2Connection(string.Format("Server={0};UID={1};PWD={2};Database={3};", "localhost:50000", "db2admin", "db2admin", "testdb"));
-                MoCRUD.SetDialect(MoCRUD.Dialect.DB2);
+                CrudHelper.SetDialect(CrudHelper.Dialect.DB2);
             }
             else
             {
                 connection = new SqlConnection($@"Data Source={Program.SQLServerName};Initial Catalog=DapperSimpleCrudTestDb;Integrated Security=True;MultipleActiveResultSets=true;");
-                MoCRUD.SetDialect(MoCRUD.Dialect.SQLServer);
+                CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);
             }
 
             connection.Open();
@@ -403,7 +403,7 @@ namespace Dapper.MoCRUDTests
             using (var connection = GetOpenConnection())
             {
                 connection.Insert(new User { Name = "TestGetListWithoutWhere", Age = 10 });
-                var user = connection.GetList<User>();
+                var user = connection.GetAll<User>();
                 user.Count().IsEqualTo(1);
                 connection.Execute("Delete from Users");
             }
@@ -685,10 +685,10 @@ namespace Dapper.MoCRUDTests
 
         public void TestChangeDialect()
         {
-            MoCRUD.SetDialect(MoCRUD.Dialect.SQLServer);
-            MoCRUD.GetDialect().IsEqualTo(MoCRUD.Dialect.SQLServer.ToString());
-            MoCRUD.SetDialect(MoCRUD.Dialect.PostgreSQL);
-            MoCRUD.GetDialect().IsEqualTo(MoCRUD.Dialect.PostgreSQL.ToString());
+            CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);
+            CrudHelper.GetDialect().IsEqualTo(CrudHelper.Dialect.SQLServer.ToString());
+            CrudHelper.SetDialect(CrudHelper.Dialect.PostgreSQL);
+            CrudHelper.GetDialect().IsEqualTo(CrudHelper.Dialect.PostgreSQL.ToString());
         }
 
 
@@ -733,7 +733,7 @@ namespace Dapper.MoCRUDTests
             {
                 var guid = new Guid("2a6fb33d-7141-47a0-b9fa-86a1a1945da9");
                 connection.Insert<Guid, GUIDTest>(new GUIDTest { Name = "GetRecordWithGuidKey", Id = guid });
-                var id = connection.GetList<GUIDTest>().First().Id;
+                var id = connection.GetAll<GUIDTest>().First().Id;
                 var record = connection.Get<GUIDTest>(id);
                 record.Name.IsEqualTo("GetRecordWithGuidKey");
                 connection.Delete<GUIDTest>(id);
@@ -747,7 +747,7 @@ namespace Dapper.MoCRUDTests
             {
                 var guid = new Guid("3a6fb33d-7141-47a0-b9fa-86a1a1945da9");
                 connection.Insert<Guid, GUIDTest>(new GUIDTest { Name = "DeleteRecordWithGuidKey", Id = guid });
-                var id = connection.GetList<GUIDTest>().First().Id;
+                var id = connection.GetAll<GUIDTest>().First().Id;
                 connection.Delete<GUIDTest>(id);
                 connection.Get<GUIDTest>(id).IsNull();
             }
@@ -910,7 +910,7 @@ namespace Dapper.MoCRUDTests
                     x++;
                 } while (x < 30);
 
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(30);
                 connection.RecordCountAsync<User>().Result.IsEqualTo(30);
 
@@ -933,7 +933,7 @@ namespace Dapper.MoCRUDTests
                     x++;
                 } while (x < 30);
 
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(30);
                 connection.RecordCountAsync<User>().Result.IsEqualTo(30);
 
@@ -1173,7 +1173,7 @@ namespace Dapper.MoCRUDTests
                 } while (x < 30);
 
                 connection.DeleteList<User>("Where age > 9");
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(10);
                 connection.Execute("Delete from Users");
             }
@@ -1191,7 +1191,7 @@ namespace Dapper.MoCRUDTests
                 } while (x < 10);
 
                 connection.DeleteList<User>(new { age = 9 });
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(9);
                 connection.Execute("Delete from Users");
             }
@@ -1209,7 +1209,7 @@ namespace Dapper.MoCRUDTests
                 } while (x < 10);
 
                 connection.DeleteList<User>("where age >= @Age", new { Age = 9 });
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(8);
                 connection.Execute("Delete from Users");
             }
@@ -1226,7 +1226,7 @@ namespace Dapper.MoCRUDTests
                     x++;
                 } while (x < 30);
 
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(30);
                 connection.RecordCount<User>().IsEqualTo(30);
 
@@ -1249,7 +1249,7 @@ namespace Dapper.MoCRUDTests
                     x++;
                 } while (x < 30);
 
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(30);
                 connection.RecordCount<User>().IsEqualTo(30);
 
@@ -1272,7 +1272,7 @@ namespace Dapper.MoCRUDTests
                     x++;
                 } while (x < 30);
 
-                var resultlist = connection.GetList<User>();
+                var resultlist = connection.GetAll<User>();
                 resultlist.Count().IsEqualTo(30);
                 connection.RecordCount<User>("where Age > 15").IsEqualTo(14);
 

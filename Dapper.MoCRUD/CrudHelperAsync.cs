@@ -8,12 +8,12 @@ using System.Text;
 using System.Threading.Tasks;
 using static Dapper.SqlMapper;
 
-namespace Dapper.Mo
+namespace Dapper.MoCrud
 {
     /// <summary>
     /// Main class for Dapper.SimpleCRUD extensions
     /// </summary>
-    public static partial class CRUD
+    public static partial class CrudHelper
     {
         /// <summary>
         /// <para>By default queries the table matching the class name asynchronously </para>
@@ -177,7 +177,7 @@ namespace Dapper.Mo
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return await (Task<TKey>)typeof(CRUD)
+                return await (Task<TKey>)typeof(CrudHelper)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(InsertAsync) && methodInfo.GetGenericArguments().Count() == 2).Single()
                     .MakeGenericMethod(new Type[] { typeof(TKey), entityToInsert.GetType() })
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
@@ -215,9 +215,9 @@ namespace Dapper.Mo
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                var test = typeof(CRUD).GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1).ToList();
+                var test = typeof(CrudHelper).GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1).ToList();
 
-                return await (Task<int>)typeof(CRUD)
+                return await (Task<int>)typeof(CrudHelper)
                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1 && methodInfo.GetParameters().Length == 5).Single()
                    .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                    .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout, token });
@@ -232,7 +232,7 @@ namespace Dapper.Mo
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return await (Task<int>)typeof(CRUD)
+                return await (Task<int>)typeof(CrudHelper)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1).Single()
                     .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });

@@ -1,4 +1,4 @@
-using Dapper.Mo.Attributes;
+using Dapper.MoCrud.Attributes;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
@@ -9,15 +9,15 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 
-namespace Dapper.Mo
+namespace Dapper.MoCrud
 {
     /// <summary>
-    /// Main class for Dapper.SimpleCRUD extensions
+    /// Main class for Dapper.MoCrud extensions
     /// </summary>
-    public static partial class CRUD
+    public static partial class CrudHelper
     {
 
-        static CRUD()
+        static CrudHelper()
         {
             SetDialect(_dialect);
         }
@@ -263,6 +263,13 @@ namespace Dapper.Mo
             return sql;
         }
 
+        public static IEnumerable<T> GetAll<T>(this IDbConnection connection)
+        {
+            var sql = getList<T>("");
+
+            return connection.Query<T>(sql);
+        }
+
         /// <summary>
         /// <para>By default queries the table matching the class name</para>
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
@@ -453,7 +460,7 @@ namespace Dapper.Mo
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (TKey)typeof(CRUD)
+                return (TKey)typeof(CrudHelper)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Insert) && methodInfo.GetGenericArguments().Count() == 2).Single()
                     .MakeGenericMethod(new Type[] { typeof(TKey), entityToInsert.GetType() })
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
@@ -550,7 +557,7 @@ namespace Dapper.Mo
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (int)typeof(CRUD)
+                return (int)typeof(CrudHelper)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1 && methodInfo.GetParameters().Length == 4).Single()
                     .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                     .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout });
@@ -609,7 +616,7 @@ namespace Dapper.Mo
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (int)typeof(CRUD)
+                return (int)typeof(CrudHelper)
                     .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1).Single()
                     .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });
@@ -1099,7 +1106,7 @@ namespace Dapper.Mo
 
         //Determine if the Attribute has an AllowEdit key and return its boolean state
         //fake the funk and try to mimic EditableAttribute in System.ComponentModel.DataAnnotations 
-        //This allows use of the DataAnnotations property in the model and have the SimpleCRUD engine just figure it out without a reference
+        //This allows use of the DataAnnotations property in the model and have the MoCrud engine just figure it out without a reference
         public static bool IsEditable(PropertyInfo pi)
         {
             var attributes = pi.GetCustomAttributes(false);
@@ -1117,7 +1124,7 @@ namespace Dapper.Mo
 
         //Determine if the Attribute has an IsReadOnly key and return its boolean state
         //fake the funk and try to mimic ReadOnlyAttribute in System.ComponentModel 
-        //This allows use of the DataAnnotations property in the model and have the SimpleCRUD engine just figure it out without a reference
+        //This allows use of the DataAnnotations property in the model and have the MoCrud engine just figure it out without a reference
         public static bool IsReadOnly(PropertyInfo pi)
         {
             var attributes = pi.GetCustomAttributes(false);

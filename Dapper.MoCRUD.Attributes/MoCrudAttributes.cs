@@ -1,6 +1,6 @@
 ﻿using System;
 
-namespace Dapper.Mo.Attributes
+namespace Dapper.MoCrud.Attributes
 {
     /// <summary>
     /// Optional Table attribute.

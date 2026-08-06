@@ -4,6 +4,7 @@ using System.Data.SQLite;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using Dapper.MoCrud;
 using IBM.Data.DB2.Core;
 using MySql.Data.MySqlClient;
 using Npgsql;
@@ -163,7 +164,7 @@ namespace Dapper.MoCRUDTests
         private static void RunTests()
         {
             var stopwatch = Stopwatch.StartNew();
-            var sqltester = new Tests(MoCRUD.Dialect.SQLServer);
+            var sqltester = new Tests(CrudHelper.Dialect.SQLServer);
             foreach (var method in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 var testwatch = Stopwatch.StartNew();
@@ -195,7 +196,7 @@ namespace Dapper.MoCRUDTests
         private static void RunTestsPg()
         {
             var stopwatch = Stopwatch.StartNew();
-            var pgtester = new Tests(MoCRUD.Dialect.PostgreSQL);
+            var pgtester = new Tests(CrudHelper.Dialect.PostgreSQL);
             foreach (var method in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 var testwatch = Stopwatch.StartNew();
@@ -213,7 +214,7 @@ namespace Dapper.MoCRUDTests
         private static void RunTestsSqLite()
         {
             var stopwatch = Stopwatch.StartNew();
-            var pgtester = new Tests(MoCRUD.Dialect.SQLite);
+            var pgtester = new Tests(CrudHelper.Dialect.SQLite);
             foreach (var method in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 //skip schema tests
@@ -232,7 +233,7 @@ namespace Dapper.MoCRUDTests
         private static void RunTestsMySQL()
         {
             var stopwatch = Stopwatch.StartNew();
-            var mysqltester = new Tests(MoCRUD.Dialect.MySQL);
+            var mysqltester = new Tests(CrudHelper.Dialect.MySQL);
             foreach (var method in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 //skip schema tests
@@ -305,7 +306,7 @@ namespace Dapper.MoCRUDTests
         private static void RunTestsDB2()
         {
             var stopwatch = Stopwatch.StartNew();
-            var db2tester = new Tests(MoCRUD.Dialect.DB2);
+            var db2tester = new Tests(CrudHelper.Dialect.DB2);
             foreach (var method in typeof(Tests).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 //skip schema tests

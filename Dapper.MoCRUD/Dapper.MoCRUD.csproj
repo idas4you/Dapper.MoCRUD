@@ -1,23 +1,40 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>1.0.8</Version>
+		<Version>1.1.66</Version>
 		<TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
 		<PackageProjectUrl>https://github.com/idas4you/Dapper.moCRUD</PackageProjectUrl>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
 		<Copyright></Copyright>
 		<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
 		<AutoGenerateBindingRedirects>True</AutoGenerateBindingRedirects>
+		<Authors>idas4you</Authors>
+		<PackageId>MoCrud.Dapper</PackageId>
+		<Title>Dapper.MoCrud</Title>
+		<PackageReadmeFile>readme.md</PackageReadmeFile>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<None Remove="readme.md" />
+	</ItemGroup>
+	<ItemGroup>
+	  <Content Include="readme.md">
+	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	  </Content>
+	</ItemGroup>
+	<ItemGroup>
+		<None Include="readme.md" Pack="true" PackagePath="\" />
+	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Dapper" Version="2.1.66" />
 		<PackageReference Include="Microsoft.CSharp" Version="4.7.0" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="6.0.3" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.3" />
+		<PackageReference Include="MoCRUD.Dapper.Attributes" Version="1.0.1" />
 	</ItemGroup>
 
 
 	<ItemGroup>
-		<ProjectReference Include="..\Dapper.MoCRUD.Attributes\Dapper.MoCRUD.Attributes.csproj" />
+		<ProjectReference Include="..\Dapper.MoCrud.Attributes\Dapper.MoCrud.Attributes.csproj" />
 	</ItemGroup>
 
 	<PropertyGroup Condition=" '$(TargetFramework)' == 'netstandard2.0'">

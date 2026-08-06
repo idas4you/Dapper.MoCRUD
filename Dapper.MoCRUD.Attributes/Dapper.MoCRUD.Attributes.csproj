@@ -3,6 +3,12 @@
 	<PropertyGroup>
 		<TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
 		<ImplicitUsings>disable</ImplicitUsings>
+		<Title>Dapper.MoCRUD.Attributes</Title>
+		<Authors>idas4you</Authors>
+		<PackageProjectUrl>https://github.com/idas4you/Dapper.moCRUD</PackageProjectUrl>
+		<PackageId>MoCRUD.Dapper.Attributes</PackageId>
+		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+		<VersionPrefix>1.0.1</VersionPrefix>
 	</PropertyGroup>
 
 	<ItemGroup Condition=" '$(TargetFramework)' == 'netstandard2.0'">

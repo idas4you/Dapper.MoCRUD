@@ -24,13 +24,14 @@
 
 
   <ItemGroup>
-    <PackageReference Include="Dapper" Version="2.1.35" />
+    <PackageReference Include="Dapper" Version="2.1.66" />
   </ItemGroup>
 
 
 
   <ItemGroup>
-    <ProjectReference Include="..\Dapper.moCRUD\Dapper.MoCRUD.csproj" />
+    <ProjectReference Include="..\Dapper.MoCRUD.Attributes\Dapper.MoCrud.Attributes.csproj" />
+    <ProjectReference Include="..\Dapper.MoCRUD\Dapper.MoCrud.csproj" />
   </ItemGroup>
 
   <PropertyGroup Condition=" '$(TargetFramework)' == 'netcoreapp2.0'">
