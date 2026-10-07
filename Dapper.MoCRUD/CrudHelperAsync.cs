@@ -43,8 +43,9 @@ namespace Dapper.MoCrud
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
         /// <para>conditions is an SQL where clause and/or order by clause ex: "where name='bob'" or "where age>=@Age"</para>
         /// <para>parameters is an anonymous type to pass in named parameter values: new { Age = 15 }</para>
+        /// <para>If conditions does not start with a SQL clause keyword (where, order by, join, ...) it is treated as a string primary key value and the lookup is parameterized, same as GetAsync&lt;T&gt;(object id)</para>
         /// <para>Supports transaction and command timeout</para>
-        /// <para>Returns a single entity by a single id from table T</para>
+        /// <para>Returns the first entity matching the conditions from table T</para>
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="connection"></param>
@@ -52,9 +53,13 @@ namespace Dapper.MoCrud
         /// <param name="parameters"></param>
         /// <param name="transaction"></param>
         /// <param name="commandTimeout"></param>
-        /// <returns>Returns a single entity by a single id from table T.</returns>
+        /// <returns>Returns the first entity matching the conditions from table T.</returns>
         public static Task<T> GetAsync<T>(this IDbConnection connection, string conditions, object parameters = null, IDbTransaction transaction = null, int? commandTimeout = null)
         {
+            // Same guard as the sync Get<T>(string): a plain key value goes through the parameterized id lookup.
+            if (!IsSqlClause(conditions))
+                return connection.GetAsync<T>((object)conditions, transaction, commandTimeout);
+
             string sql = get<T>(conditions);
 
             return connection.QueryFirstOrDefaultAsync<T>(sql, parameters, transaction, commandTimeout);

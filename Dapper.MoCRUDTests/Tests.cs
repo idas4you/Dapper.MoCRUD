@@ -654,9 +654,22 @@ namespace Dapper.MoCRUDTests
             using (var connection = GetOpenConnection())
             {
                 //note - there's not support for inserts without a non-int id, so drop down to a normal execute
+                //insert a second row first so that an unfiltered query would return the wrong city
+                connection.Execute("INSERT INTO CITY (NAME, POPULATION) VALUES ('Fairmont', 18737)");
                 connection.Execute("INSERT INTO CITY (NAME, POPULATION) VALUES ('Morgantown', 31000)");
                 var city = connection.Get<City>("Morgantown");
+                city.Name.IsEqualTo("Morgantown");
                 city.Population.IsEqualTo(31000);
+
+                //a key value containing SQL must be treated as a parameter, not concatenated into the query
+                var injected = connection.Get<City>("x; delete from City --");
+                injected.IsNull();
+                connection.RecordCount<City>().IsEqualTo(2);
+
+                //a real SQL clause still works through the conditions path
+                var byClause = connection.Get<City>("where Population = @Population", new { Population = 18737 });
+                byClause.Name.IsEqualTo("Fairmont");
+                connection.DeleteList<City>("where Name in ('Morgantown','Fairmont')");
             }
         }
 

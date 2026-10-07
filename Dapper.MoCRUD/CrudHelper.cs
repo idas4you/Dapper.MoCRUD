@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Dapper.MoCrud
 {
@@ -225,8 +226,9 @@ namespace Dapper.MoCrud
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
         /// <para>conditions is an SQL where clause and/or order by clause ex: "where name='bob'" or "where age>=@Age"</para>
         /// <para>parameters is an anonymous type to pass in named parameter values: new { Age = 15 }</para>
+        /// <para>If conditions does not start with a SQL clause keyword (where, order by, join, ...) it is treated as a string primary key value and the lookup is parameterized, same as Get&lt;T&gt;(object id)</para>
         /// <para>Supports transaction and command timeout</para>
-        /// <para>Returns a single entity by a single id from table T</para>
+        /// <para>Returns the first entity matching the conditions from table T</para>
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="connection"></param>
@@ -234,12 +236,28 @@ namespace Dapper.MoCrud
         /// <param name="parameters"></param>
         /// <param name="transaction"></param>
         /// <param name="commandTimeout"></param>
-        /// <returns>Returns a single entity by a single id from table T.</returns>
+        /// <returns>Returns the first entity matching the conditions from table T.</returns>
         public static T Get<T>(this IDbConnection connection, string conditions, object parameters = null, IDbTransaction transaction = null, int? commandTimeout = null)
         {
+            // A plain value (e.g. a string primary key) must never be concatenated into the SQL.
+            // Route it to the parameterized id lookup instead. C# overload resolution always picks
+            // this string overload over Get<T>(object id) for string arguments, so the check lives here.
+            if (!IsSqlClause(conditions))
+                return connection.Get<T>((object)conditions, transaction, commandTimeout);
+
             string sql = get<T>(conditions);
 
             return connection.QueryFirstOrDefault<T>(sql, parameters, transaction, commandTimeout);
+        }
+
+        private static readonly Regex SqlClauseStart = new Regex(
+            @"^\s*(where|order\s+by|group\s+by|having|(inner|left|right|full|cross)?\s*(outer\s+)?join)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        //true when the string is a SQL clause fragment to append to the query, false when it is a plain key value
+        internal static bool IsSqlClause(string conditions)
+        {
+            return conditions != null && SqlClauseStart.IsMatch(conditions);
         }
 
         private static string get<T>(string conditions)
