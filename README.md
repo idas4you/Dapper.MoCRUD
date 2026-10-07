@@ -1,508 +1,295 @@
-Dapper.MoCRUD - simple CRUD helpers for Dapper
-========================================
+# Dapper.MoCrud
 
-| Package | NuGet Stable | Downloads |
-| ------- | ------------ | ----------------- |
-| [Dapper.MoCRUD](https://www.nuget.org/packages/Dapper.MoCRUD/) | [![Dapper](https://img.shields.io/nuget/v/Dapper.MoCRUD.svg)](https://www.nuget.org/packages/Dapper.MoCRUD/) | [![Dapper](https://img.shields.io/nuget/dt/Dapper.MoCRUD.svg)](https://www.nuget.org/packages/Dapper.MoCRUD/) |
+Simple CRUD extension methods for [Dapper](https://github.com/DapperLib/Dapper). It generates `Get`, `GetList`, `GetListPaged`, `Insert`, `Update`, `Delete`, `DeleteList` and `RecordCount` statements from plain POCO classes with sensible defaults, each of which can be overridden with an attribute.
 
-## Features
+MoCrud is a fork of [Dapper.SimpleCRUD](https://github.com/ericdc1/Dapper.SimpleCRUD) by Eric Coffman and keeps its upstream history (`git merge upstream/master`). It adds a conditions overload of `Get`, partial updates, SQL Server 2012+ paging, Oracle and DB2 dialects, `ILogger` tracing, and a net8.0 build.
 
-This is a fork of original Dapper.SimpleCRUD by idas4you
+[한국어 문서 (Korean)](README.ko.md)
 
-Dapper.MoCRUD is a [single file](https://github.com/idas4you/Dapper.MoCRUD/blob/master/Dapper.MoCRUD/MoCRUD.cs) you can drop in to your project that will extend your IDbConnection interface. (If you want dynamic support, you need an [additional file](https://github.com/idas4you/Dapper.MoCRUD/blob/master/Dapper.MoCRUD/MoCRUDAsync.cs).)
+| Package | Contents |
+| ------- | -------- |
+| [MoCrud.Dapper](https://www.nuget.org/packages/MoCrud.Dapper/) | `Dapper.MoCrud.CrudHelper` – the extension methods |
+| [MoCRUD.Dapper.Attributes](https://www.nuget.org/packages/MoCRUD.Dapper.Attributes/) | `Dapper.MoCrud.Attributes` – the mapping attributes (pulled in automatically) |
 
-Who wants to write basic read/insert/update/delete statements? 
+Targets `net8.0` and `netstandard2.0`. Depends on Dapper 2.1.79 and `Microsoft.Extensions.Logging.Abstractions`.
 
-The existing Dapper extensions did not fit my ideal pattern. I wanted simple CRUD operations with smart defaults without anything extra. I also wanted to have models with additional properties that did not directly map to the database. For example - a FullName property that combines FirstName and LastName in its getter - and not add FullName to the Insert and Update statements.
-
-I wanted the primary key column to be Id in most cases but allow overriding with an attribute.
-
-Finally, I wanted the table name to match the class name by default but allow overriding with an attribute. 
-
-This extension adds the following 8 helpers: 
-
-- Get(id) - gets one record based on the primary key 
-- Get&lt;Type&gt;(anonymous object for where clause) - get one records matching the where options- 
-- GetList&lt;Type&gt;() - gets list of records all records from a table
-- GetList&lt;Type&gt;(anonymous object for where clause) - gets list of all records matching the where options
-- GetList&lt;Type&gt;(string for conditions, anonymous object with parameters) - gets list of all records matching the conditions
-- GetListPaged&lt;Type&gt;(int pagenumber, int itemsperpage, string for conditions, string for order, anonymous object with parameters) - gets paged list of all records matching the conditions
-- Insert(entity) - Inserts a record and returns the new primary key (assumes int primary key)
-- Insert<Guid,T>(entity) -  Inserts a record and returns the new guid primary key
-- Update(entity) - Updates a record
-- Delete&lt;Type&gt;(id) - Deletes a record based on primary key
-- Delete(entity) - Deletes a record based on the typed entity
-- DeleteList&lt;Type&gt;(anonymous object for where clause) - deletes all records matching the where options
-- DeleteList&lt;Type&gt;(string for conditions, anonymous object with parameters) - deletes list of all records matching the conditions
-- RecordCount&lt;Type&gt;(string for conditions,anonymous object with parameters) -gets count of all records matching the conditions 
-
-
-For projects targeting .NET 4.5 or later, the following 8 helpers exist for async operations:
-
-- GetAsync(id) - gets one record based on the primary key 
-- GetListAsync&lt;Type&gt;() - gets list of records all records from a table
-- GetListAsync&lt;Type&gt;(anonymous object for where clause) - gets list of all records matching the where options
-- GetListAsync&lt;Type&gt;(string for conditions, anonymous object with parameters) - gets list of all records matching the conditions
-- GetListPagedAsync&lt;Type&gt;(int pagenumber, int itemsperpage, string for conditions, string for order, anonymous object with parameters)  - gets paged list of all records matching the conditions
-- InsertAsync(entity) - Inserts a record and returns the new primary key (assumes int primary key)
-- InsertAsync<Guid,T>(entity) -  Inserts a record and returns the new guid primary key
-- UpdateAsync(entity) - Updates a record
-- DeleteAsync&lt;Type&gt;(id) - Deletes a record based on primary key
-- DeleteAsync(entity) - Deletes a record based on the typed entity
-- DeleteListAsync&lt;Type&gt;(anonymous object for where clause) - deletes all records matching the where options
-- DeleteListAsync&lt;Type&gt;(string for conditions, anonymous object with parameters) - deletes list of all records matching the conditions
-- RecordCountAsync&lt;Type&gt;(string for conditions, anonymous object with parameters) -gets count of all records matching the conditions 
-
-If you need something more complex use Dapper's Query or Execute methods!
-
-Note: all extension methods assume the connection is already open, they will fail if the connection is closed.
-
-Install via NuGet - https://nuget.org/packages/Dapper.MoCRUD
-
-Check out the model generator [T4 template](https://nuget.org/packages/Dapper.MoCRUD.ModelGenerator/) to generate your POCOs. Documentation is at https://github.com/ericdc1/Dapper.MoCRUD/wiki/T4-Template
-
-Get a single record mapped to a strongly typed object
-------------------------------------------------------------
+```sh
+dotnet add package MoCrud.Dapper
+```
 
 ```csharp
- public static T Get<T>(this IDbConnection connection, int id)
+using Dapper.MoCrud;              // CrudHelper and the extension methods
+using Dapper.MoCrud.Attributes;   // [Table], [Key], [Column], ...
 ```
 
-Example basic usage:
+All methods extend `IDbConnection` and expect the connection to be open already. Every method takes an optional `IDbTransaction transaction` and `int? commandTimeout` (the only exceptions are `GetAll<T>()` and `GetListAsync<T>()`, which take neither).
+
+## Methods
+
+Synchronous:
+
+| Method | What it does |
+| ------ | ------------ |
+| `Get<T>(object id)` | One record by primary key. Pass an anonymous object for composite keys: `new { Key1 = 1, Key2 = 2 }` |
+| `Get<T>(string conditions, object parameters = null)` | First record matching a raw `where`/`order by` clause |
+| `GetAll<T>()` | Every record in the table |
+| `GetList<T>(object whereConditions)` | Records matching the properties of an anonymous object (`=` comparisons, `is null` for null values) |
+| `GetList<T>(string conditions, object parameters = null)` | Records matching a raw `where`/`order by` clause |
+| `GetListPaged<T>(int pageNumber, int rowsPerPage, string conditions, string orderby, object parameters = null)` | One page of records; `pageNumber` starts at 1 |
+| `Insert<TEntity>(TEntity entity)` | Inserts and returns the new identity as `int?` |
+| `Insert<TKey, TEntity>(TEntity entity)` | Inserts and returns the key as `TKey` (`int`, `long`, `Guid`, `string`, ...) |
+| `Update<TEntity>(TEntity entity)` | Updates every updatable column, matching on the key |
+| `Update<TEntity>(TEntity entity, IEnumerable<string> properties)` | Updates only the listed properties |
+| `Delete<TEntity>(TEntity entity)` | Deletes the record whose key matches the entity |
+| `Delete<TEntity>(object id)` | Deletes by primary key |
+| `DeleteList<TEntity>(object whereConditions)` | Deletes records matching an anonymous object; an object without properties throws |
+| `DeleteList<T>(string conditions, object parameters = null)` | Deletes records matching a raw clause; the clause must start with `where` |
+| `RecordCount<T>(string conditions = "", object parameters = null)` | Count of records matching a raw clause (all records when empty) |
+| `RecordCount<T>(object whereConditions)` | Count of records matching an anonymous object |
+
+Asynchronous – the same methods with an `Async` suffix return `Task`:
+
+`GetAsync` (both overloads), `GetListAsync` (both overloads plus a parameterless `GetListAsync<T>()` that replaces `GetAll`), `GetListPagedAsync`, `InsertAsync` (both overloads), `UpdateAsync` (both overloads, with an extra `CancellationToken? token`), `DeleteAsync` (both overloads), `DeleteListAsync` (both overloads), `RecordCountAsync` (both overloads).
+
+Mind one difference: `GetListPagedAsync` orders its optional parameters as `(pageNumber, rowsPerPage, conditions = "", parameters = null, orderby = "")`, whereas the synchronous `GetListPaged` takes `(pageNumber, rowsPerPage, conditions, orderby, parameters = null)`. Use named arguments to be safe.
+
+Configuration:
+
+| Method | What it does |
+| ------ | ------------ |
+| `CrudHelper.SetDialect(CrudHelper.Dialect)` / `GetDialect()` | Choose the SQL flavour; see [Database dialects](#database-dialects) |
+| `CrudHelper.SetTableNameResolver(...)` / `SetColumnNameResolver(...)` | Replace the name mapping; see [Custom resolvers](#custom-table-and-column-name-resolvers) |
+| `CrudHelper.SetLogger(ILogger)` | Trace the generated SQL; see [Logging](#logging) |
+| `CrudHelper.ClearCache()` | Drop the cached SQL and resolved names (the setters above do this themselves) |
+
+## Conventions
+
+- **Table name** – the class name, overridden by `[Table("Name")]`. `[Table("Name", Schema = "dbo")]` adds the schema.
+- **Column name** – the property name, overridden by `[Column("Name")]`. Property names in a where object are mapped through `[Column]` as well.
+- **Primary key** – every property marked `[Key]`; when there is none, the property named `Id` (case-insensitive). Several `[Key]` properties form a composite key.
+- **Columns** – every property of a simple type (primitives, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `TimeSpan`, `byte[]`, enums and their nullable forms), plus properties that implement `IConvertible` or carry `[Key]`/`[Column]`, plus anything marked `[Editable(true)]`. Other complex types (lists, navigation properties) are left out.
+- **Insert** skips the key unless it is marked `[Required]` or is a `Guid`/`string`. An empty `Guid` key is filled with a sequential GUID before the insert. For `int`/`long` identity keys the generated value is read back and returned; with a predefined key the entity's own value is returned.
+- **Update** skips the key, `[ReadOnly(true)]`, `[IgnoreUpdate]`, `[NotMapped]` and `[Editable(false)]` properties and matches on the key.
+- **Null values** in a where object become `column is null`.
+
+## Attributes
+
+`Dapper.MoCrud.Attributes` provides the attributes below. They are matched by name, so the equivalents from `System.ComponentModel.DataAnnotations` (`[Key]`, `[Required]`, `[Editable]`), `System.ComponentModel.DataAnnotations.Schema` (`[Table]`, `[Column]`, `[NotMapped]`) and `System.ComponentModel` (`[ReadOnly]`) work the same way.
+
+| Attribute | Target | Effect |
+| --------- | ------ | ------ |
+| `[Table("name", Schema = "schema")]` | class | Table (and schema) name |
+| `[Column("name")]` | property | Column name; the select aliases it back to the property name |
+| `[Key]` | property | Primary key. Excluded from inserts unless `[Required]` or of type `Guid`/`string` |
+| `[Required]` | property | Together with `[Key]`: the key is inserted with the value you set (no identity) |
+| `[Editable(false)]` | property | Excluded from select, insert and update (computed properties) |
+| `[Editable(true)]` | property | Forces a complex-typed property into the generated SQL |
+| `[ReadOnly(true)]` | property | Selected, but excluded from insert and update (e.g. `CreatedDate` with a database default) |
+| `[IgnoreSelect]` | property | Excluded from selects |
+| `[IgnoreInsert]` | property | Excluded from inserts |
+| `[IgnoreUpdate]` | property | Excluded from updates |
+| `[NotMapped]` | property | Excluded from everything |
+| `[ExplicitKey]` | property | Declared for compatibility only; `CrudHelper` does not evaluate it yet. Use `[Key]` with `[Required]` for keys you assign yourself |
+
+## Examples
 
 ```csharp
-public class User
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public int Age { get; set; }
-}
-      
-var user = connection.Get<User>(1);   
-```
-Results in executing this SQL 
-```sql
-Select Id, Name, Age from [User] where Id = 1 
-```
-
-More complex example: 
-```csharp
-    [Table("Users")]
-    public class User
-    {
-        [Key]
-        public int UserId { get; set; }
-        [Column("strFirstName")]
-        public string FirstName { get; set; }
-        public string LastName { get; set; }
-        public int Age { get; set; }
-    }
-    
-    var user = connection.Get<User>(1);  
-```
-
-Results in executing this SQL 
-```sql
-Select UserId, strFirstName as FirstName, LastName, Age from [Users] where UserId = @UserID
-```
-
-Notes:
-
-- The [Key] attribute can be used from the Dapper namespace or from System.ComponentModel.DataAnnotations
-- The [Table] attribute can be used from the Dapper namespace, System.ComponentModel.DataAnnotations.Schema, or System.Data.Linq.Mapping - By default the database table name will match the model name but it can be overridden with this.
-- The [Column] attribute can be used from the Dapper namespace, System.ComponentModel.DataAnnotations.Schema, or System.Data.Linq.Mapping - By default the column name will match the property name but it can be overridden with this. You can even use the model property names in the where clause anonymous object and MoCRUD will generate a proper where clause to match the database based on the column attribute
-
-- GUID (uniqueidentifier) primary keys are supported (autopopulates if no value is passed in)
-
-Execute a query and map the results to a strongly typed List
-------------------------------------------------------------
-
-```csharp
-public static IEnumerable<T> GetList<T>(this IDbConnection connection)
-```
-
-Example usage: 
-
-```csharp
-public class User
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public int Age { get; set; }
-}
-```
-
-```csharp     
-var user = connection.GetList<User>();  
-```
-Results in 
-```sql
-Select * from [User]
-```
-
-Execute a query with where conditions and map the results to a strongly typed List
-------------------------------------------------------------
-
-```csharp
-public static IEnumerable<T> GetList<T>(this IDbConnection connection, object whereConditions)
-```
-
-Example usage: 
-
-```csharp
-public class User
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public int Age { get; set; }
-}
-  
-var user = connection.GetList<User>(new { Age = 10 });  
-```
-Results in 
-```sql
-Select * from [User] where Age = @Age
-```
-Notes:
-- To get all records use an empty anonymous object - new{}
-- The where options are mapped as "where [name] = [value]"
-- If you need > < like, etc simply use the manual where clause method or Dapper's Query method
-- By default the select statement would include all properties in the class - The IgnoreSelect attributes remove items from the select statement
-
- 
-Execute a query with a where clause and map the results to a strongly typed List
-------------------------------------------------------------
-
-```csharp
-public static IEnumerable<T> GetList<T>(this IDbConnection connection, string conditions, object parameters = null)
-```
-
-Example usage: 
-
-```csharp
-public class User
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public int Age { get; set; }
-}
-  
-var user = connection.GetList<User>("where age = 10 or Name like '%Smith%'");  
-```
-
-or with parameters
-
-```csharp
-var encodeForLike = term => term.Replace("[", "[[]").Replace("%", "[%]");
-string likename = "%" + encodeForLike("Smith") + "%";
-var user = connection.GetList<User>("where age = @Age or Name like @Name", new {Age = 10, Name = likename});  
-```
-Results in 
-```sql
-Select * from [User] where age = 10 or Name like '%Smith%'
-```
-
-Notes:
-- This uses your raw SQL so be careful to not create SQL injection holes or use the Parameters option
-- There is nothing stopping you from adding an order by clause using this method 
-
-Execute a query with a where clause and map the results to a strongly typed List with Paging
-------------------------------------------------------------
-
-```csharp
-public static IEnumerable<T> GetListPaged<T>(this IDbConnection connection, int pageNumber, int rowsPerPage, string conditions, string orderby, object parameters = null)
-```
-
-Example usage: 
-
-```csharp
-public class User
-{
-    public int Id { get; set; }
-    public string Name { get; set; }
-    public int Age { get; set; }
-}
-  
-var user = connection.GetListPaged<User>(1,10,"where age = 10 or Name like '%Smith%'","Name desc");  
-```
-Results in (SQL Server dialect)
-```sql
-SELECT * FROM (SELECT ROW_NUMBER() OVER(ORDER BY Name desc) AS PagedNumber, Id, Name, Age FROM [User] where age = 10 or Name like '%Smith%') AS u WHERE PagedNUMBER BETWEEN ((1 - 1) * 10 + 1) AND (1 * 10)
-```
-or with parameters
-```csharp
-var user = connection.GetListPaged<User>(1,10,"where age = @Age","Name desc", new {Age = 10});  
-```
-Results in (SQL Server dialect)
-```sql
-SELECT * FROM (SELECT ROW_NUMBER() OVER(ORDER BY Name desc) AS PagedNumber, Id, Name, Age FROM [User] where age = 10) AS u WHERE PagedNUMBER BETWEEN ((1 - 1) * 10 + 1) AND (1 * 10)
-```
-
-Notes:
-- This uses your raw SQL so be careful to not create SQL injection holes or use the Parameters option
-- It is recommended to use https://github.com/martijnboland/MvcPaging for the paging helper for your views 
-  - @Html.Pager(10, 1, 100) - items per page, page number, total records
-
-
-Insert a record
-------------------------------------------------------------
-
-```csharp
-public static int Insert(this IDbConnection connection, object entityToInsert)
-```
-
-Example usage: 
-
-```csharp     
 [Table("Users")]
 public class User
 {
-   [Key]
-   public int UserId { get; set; }
-   public string FirstName { get; set; }
-   public string LastName { get; set; }
-   public int Age { get; set; }
+    [Key]
+    public int Id { get; set; }
+    [Column("strFirstName")]
+    public string FirstName { get; set; }
+    public string LastName { get; set; }
+    public int Age { get; set; }
+    public DayOfWeek? ScheduledDayOff { get; set; }
 
-   //Additional properties not in database
-   [Editable(false)]
-   public string FullName { get { return string.Format("{0} {1}", FirstName, LastName); } }
-   public List<User> Friends { get; set; }
-   [ReadOnly(true)]
-   public DateTime CreatedDate { get; set; }
+    [ReadOnly(true)]
+    public DateTime CreatedDate { get; set; }          // selected, never written
+
+    [Editable(false)]
+    public string FullName => FirstName + " " + LastName;   // not a column
+    public List<User> Friends { get; set; }                  // complex type, ignored
 }
-
-var newId = connection.Insert(new User { FirstName = "User", LastName = "Person",  Age = 10 });  
-```
-Results in executing this SQL 
-```sql
-Insert into [Users] (FirstName, LastName, Age) VALUES (@FirstName, @LastName, @Age)
 ```
 
-Notes:
-- Default table name would match the class name - The Table attribute overrides this
-- Default primary key would be Id - The Key attribute overrides this
-- By default the insert statement would include all properties in the class - The Editable(false),  ReadOnly(true), and IgnoreInsert attributes remove items from the insert statement
-- Properties decorated with ReadOnly(true) are only used for selects
-- Complex types are not included in the insert statement - This keeps the List<User> out of the insert even without the Editable attribute. You can include complex types if you decorate them with Editable(true). This is useful for enumerators.
-
-Insert a record with Guid key
-------------------------------------------------------------
+### Get
 
 ```csharp
-public static int Insert<Guid,T>(this IDbConnection connection, object entityToInsert)
+var user = connection.Get<User>(1);
+// Select [Id],[strFirstName] as [FirstName],[LastName],[Age],[ScheduledDayOff],[CreatedDate] from [Users] where [Id] = @Id
+
+var first = connection.Get<User>("where [LastName] = @LastName order by [Age]", new { LastName = "Smith" });
 ```
 
-Example usage: 
-
-```csharp     
-[Table("Users")]
-public class User
-{
-   [Key]
-   public Guid GuidKey { get; set; }
-   public string FirstName { get; set; }
-   public string LastName { get; set; }
-   public int Age { get; set; }
-}
-
-var newGuid = connection.Insert<Guid,User>(new User { FirstName = "User", LastName = "Person",  Age = 10 });  
-```
-Results in executing this SQL 
-```sql
-Insert into [Users] (FirstName, LastName, Age) VALUES (@FirstName, @LastName, @Age)
-```
-
-Update a record
-------------------------------------------------------------
+`Get<T>(string)` is the overload the compiler picks for any string argument, including a string primary key. A string that does not start with a SQL clause keyword (`where`, `order by`, `join`, ...) is therefore treated as a key value and looked up with a parameter, never concatenated into the SQL:
 
 ```csharp
-public static int Update(this IDbConnection connection, object entityToUpdate)
+public class City { [Key] public string Name { get; set; } public int Population { get; set; } }
+
+var city = connection.Get<City>("Morgantown");     // Select ... from [City] where [Name] = @Name
 ```
 
-Example usage: 
-
-```csharp    
-[Table("Users")]
-public class User
-{
-   [Key]
-   public int UserId { get; set; }
-   [Column("strFirstName")]
-   public string FirstName { get; set; }
-   public string LastName { get; set; }
-   public int Age { get; set; }
-
-   //Additional properties not in database
-   [Editable(false)]
-   public string FullName { get { return string.Format("{0} {1}", FirstName, LastName); } }
-   public List<User> Friends { get; set; }
-}
-connection.Update(entity);
-
-```
-Results in executing this SQL  
-```sql
-Update [Users] Set (strFirstName=@FirstName, LastName=@LastName, Age=@Age) Where ID = @ID
-```
-
-Notes:
-- By default the update statement would include all properties in the class - The Editable(false),  ReadOnly(true), and IgnoreUpdate attributes remove items from the update statement
-
-Delete a record
-------------------------------------------------------------
+Composite keys take an anonymous object:
 
 ```csharp
-public static int Delete<T>(this IDbConnection connection, int Id)
+var row = connection.Get<KeyMaster>(new { Key1 = 1, Key2 = 2 });
+connection.Delete<KeyMaster>(new { Key1 = 1, Key2 = 2 });
 ```
 
-Example usage: 
-
-```csharp     
-public class User
-{
-   public int Id { get; set; }
-   public string FirstName { get; set; }
-   public string LastName { get; set; }
-   public int Age { get; set; }
-}
-connection.Delete<User>(newid);
-
-```
-Or 
+### GetList, GetAll, RecordCount
 
 ```csharp
-public static int Delete<T>(this IDbConnection connection, T entityToDelete)
+var all        = connection.GetAll<User>();
+var tens       = connection.GetList<User>(new { Age = 10 });
+// Select ... from [Users] where [Age] = @Age
+var noDayOff   = connection.GetList<User>(new { ScheduledDayOff = (DayOfWeek?)null });
+// Select ... from [Users] where [ScheduledDayOff] is null
+var smiths     = connection.GetList<User>("where [Age] = @Age or [LastName] like @Name", new { Age = 10, Name = "%Smith%" });
+
+int count      = connection.RecordCount<User>();                                   // every row
+int adults     = connection.RecordCount<User>("where [Age] >= @Age", new { Age = 18 });
+int tensCount  = connection.RecordCount<User>(new { Age = 10 });
 ```
 
-Example usage: 
+The `string conditions` overloads append your text to the generated select as-is. Use parameters for values; never concatenate user input into the clause.
 
-```csharp 
-public class User
-{
-   public int Id { get; set; }
-   public string FirstName { get; set; }
-   public string LastName { get; set; }
-   public int Age { get; set; }
-}
+### GetListPaged
 
+```csharp
+var page = connection.GetListPaged<User>(2, 10, "where [Age] > @Age", "[LastName] desc", new { Age = 20 });
+```
+
+`pageNumber` starts at 1. `orderby` defaults to the first key column and, like `conditions`, is raw SQL. The paging statement depends on the dialect: `ROW_NUMBER()` for SQL Server, `OFFSET ... FETCH` for SQL Server 2012, `LIMIT/OFFSET` for PostgreSQL, SQLite and MySQL, `ROWNUM` for Oracle and `row_number() over` for DB2.
+
+### Insert
+
+```csharp
+int? id   = connection.Insert(new User { FirstName = "Ann", LastName = "Lee", Age = 30 });
+// insert into [Users] ([strFirstName], [LastName], [Age], [ScheduledDayOff]) values (@FirstName, @LastName, @Age, @ScheduledDayOff);
+// SELECT CAST(SCOPE_IDENTITY() AS BIGINT) AS [id]
+
+long bigId = connection.Insert<long, BigCar>(new BigCar { Make = "Big", Model = "Car" });
+Guid guid  = connection.Insert<Guid, GuidEntity>(new GuidEntity { Name = "x" });   // key generated when Guid.Empty
+string key = connection.Insert<string, City>(new City { Name = "Morgantown", Population = 31000 });
+```
+
+Keys you assign yourself must be marked `[Key]` and `[Required]` (or be a `Guid`/`string`), otherwise the key column is left out of the insert.
+
+### Update
+
+```csharp
+user.Age = 31;
+connection.Update(user);
+// update [Users] set [strFirstName] = @FirstName, [LastName] = @LastName, [Age] = @Age, [ScheduledDayOff] = @ScheduledDayOff where [Id] = @Id
+
+connection.Update(user, new[] { "Age" });
+// update [Users] set [Age] = @Age where [Id] = @Id
+```
+
+The `properties` list is matched case-sensitively against property names; names that do not exist are ignored.
+
+### Delete and DeleteList
+
+```csharp
+connection.Delete(user);                       // delete from [Users] where [Id] = @Id
+connection.Delete<User>(1);
+connection.DeleteList<User>(new { Age = 10 });                              // Delete from [Users] where [Age] = @Age
+connection.DeleteList<User>("where [Age] < @Age", new { Age = 18 });
+```
+
+`DeleteList` refuses to run without a filter: an anonymous object with no properties (or `null`) throws `ArgumentException`, and the string overload requires the clause to start with `where`. To delete every row say so explicitly, e.g. `DeleteList<User>("where 1 = 1")`.
+
+### Async
+
+```csharp
+var user   = await connection.GetAsync<User>(1);
+var users  = await connection.GetListAsync<User>(new { Age = 30 });
+var all    = await connection.GetListAsync<User>();
+int? id    = await connection.InsertAsync(new User { FirstName = "Eve", LastName = "Kim", Age = 28 });
+await connection.UpdateAsync(user, token: cancellationToken);
+await connection.UpdateAsync(user, new[] { "Age" }, token: cancellationToken);
+await connection.DeleteAsync(user);
+await connection.DeleteListAsync<User>("where [Age] < @Age", new { Age = 18 });
+int count  = await connection.RecordCountAsync<User>();
+```
+
+### Interfaces and base classes
+
+The write methods accept the entity through an interface or base class variable:
+
+- Through an **interface**, the SQL is generated for the entity's runtime type.
+- Through a **base class** (or any narrower type), the columns come from the static type and the table and key from the runtime type. `Insert<int?, UserSettings>(user)` therefore inserts only the columns `UserSettings` declares – handy for partial inserts and updates.
+
+```csharp
+INameColumn entity = new UserWithName { ... };
+connection.Insert(entity);
+connection.Update(entity, new[] { "Name" });
 connection.Delete(entity);
 ```
 
-Results in executing this SQL  
-```sql
-Delete From [User] Where ID = @ID
-```
-
-Delete multiple records with where conditions
-------------------------------------------------------------
+## Database dialects
 
 ```csharp
-public static int DeleteList<T>(this IDbConnection connection, object whereConditions, IDbTransaction transaction = null, int? commandTimeout = null)
+CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);       // default; ROW_NUMBER paging
+CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer2012);   // OFFSET ... FETCH paging
+CrudHelper.SetDialect(CrudHelper.Dialect.PostgreSQL);
+CrudHelper.SetDialect(CrudHelper.Dialect.SQLite);
+CrudHelper.SetDialect(CrudHelper.Dialect.MySQL);
+CrudHelper.SetDialect(CrudHelper.Dialect.Oracle);
+CrudHelper.SetDialect(CrudHelper.Dialect.DB2);
 ```
 
-Example usage: 
+| Dialect | Identifier quoting | Parameter prefix | Identity read-back |
+| ------- | ------------------ | ---------------- | ------------------ |
+| SQLServer, SQLServer2012 | `[name]` | `@` | `SCOPE_IDENTITY()` |
+| PostgreSQL | `"name"` (case preserved) | `@` | `LASTVAL()` |
+| SQLite | `"name"` | `@` | `LAST_INSERT_ROWID()` |
+| MySQL | `` `name` `` | `@` | `LAST_INSERT_ID()` |
+| Oracle | `"name"` (case preserved) | `:` | none – assign the key yourself |
+| DB2 | unquoted | `@` | `IDENTITY_VAL_LOCAL()` |
 
-```csharp     
-connection.DeleteList<User>(new { Age = 10 });
-```
+The dialect is process-wide static state: set it once at start-up, before the first query. Changing it (or a resolver) clears the SQL cache, but it is not safe to switch while other threads are issuing queries.
 
-Delete multiple records with where clause
-------------------------------------------------------------
+## Custom table and column name resolvers
+
+Implement `CrudHelper.ITableNameResolver` and/or `CrudHelper.IColumnNameResolver`, or derive from the default `CrudHelper.TableNameResolver` / `CrudHelper.ColumnNameResolver`. The resolver returns the identifier exactly as it should appear in SQL, so quote it with `CrudHelper.Encapsulate` when needed.
 
 ```csharp
-public static int DeleteList<T>(this IDbConnection connection, string conditions, object parameters = null, IDbTransaction transaction = null, int? commandTimeout = null)
-```
-
-Example usage: 
-
-```csharp     
-connection.DeleteList<User>("Where age > 20");
-```
-or with parameters
-
-```csharp     
-connection.DeleteList<User>("Where age > @Age", new {Age = 20});
-```
-
-Get count of records 
-------------------------------------------------------------
-
-```csharp
-public static int RecordCount<T>(this IDbConnection connection, string conditions = "", object parameters = null)
-```
-
-Example usage: 
-
-```csharp     
-var count = connection.RecordCount<User>("Where age > 20");
-```
-or with parameters
-
-```csharp     
-var count = connection.RecordCount<User>("Where age > @Age", new {Age = 20});
-```
-
-Custom table and column name resolvers
----------------------
-You can also change the format of table and column names, first create a class implimenting the ITableNameResolver and/or IColumnNameResolver interfaces
-```csharp 
-public class CustomResolver : MoCRUD.ITableNameResolver, MoCRUD.IColumnNameResolver
+public class SnakeCaseResolver : CrudHelper.ITableNameResolver, CrudHelper.IColumnNameResolver
 {
-    public string ResolveTableName(Type type)
-    {
-        return string.Format("tbl_{0}", type.Name);
-    }
-
-    public string ResolveColumnName(PropertyInfo propertyInfo)
-    {
-        return string.Format("{0}_{1}", propertyInfo.DeclaringType.Name, propertyInfo.Name);
-    }
+    public string ResolveTableName(Type type) => CrudHelper.Encapsulate(ToSnakeCase(type.Name));
+    public string ResolveColumnName(PropertyInfo property) => CrudHelper.Encapsulate(ToSnakeCase(property.Name));
 }
-```
-then apply the resolvers when intializing your application
-```csharp 
-    var resolver = new CustomResolver();
-    MoCRUD.SetTableNameResolver(resolver);
-    MoCRUD.SetColumnNameResolver(resolver);
+
+var resolver = new SnakeCaseResolver();
+CrudHelper.SetTableNameResolver(resolver);
+CrudHelper.SetColumnNameResolver(resolver);
 ```
 
-Database support
----------------------
-* There is an option to change database dialect. Default is Microsoft SQL Server but can be changed to PostgreSQL or MySQL. We dropped SQLite support with the .Net Core release. 
-```csharp 
-   MoCRUD.SetDialect(MoCRUD.Dialect.PostgreSQL);
-    
-   MoCRUD.SetDialect(MoCRUD.Dialect.MySQL);
+Note that the generated select only aliases a column back to its property name when the property carries `[Column]`; a resolver that renames columns on its own needs matching `[Column]` attributes (or Dapper's `MatchNamesWithUnderscores`) for the results to map.
+
+## Logging
+
+```csharp
+CrudHelper.SetLogger(loggerFactory.CreateLogger("Dapper.MoCrud"));
 ```
 
-Attributes
----------------------
-The following attributes can be applied to properties in your model
+Every generated statement is logged at `Trace` level. When a debugger is attached the statements are also written to `System.Diagnostics.Trace`.
 
-[Table("YourTableName")] -  By default the database table name will match the model name but it can be overridden with this.
-   
-[Column("YourColumnName"] - By default the column name will match the property name but it can be overridden with this. You can even use the model property names in the where clause anonymous object and MoCRUD will generate a proper where clause to match the database based on the column attribute
-   
-[Key] -By default the Id integer field is considered the primary key and is excluded from insert. The [Key] attribute lets you specify any Int or Guid as the primary key.
-   
-[Required] - By default the [Key] property is not inserted as it is expected to be an autoincremented by the database. You can mark a property as a [Key] and [Required] if you want to specify the value yourself during the insert. 
+## Model generator
 
-[Editable(false)] - By default the select, insert, and update statements include all properties in the class - The Editable(false) and attribute excludes the property from being included. A good example for this is a FullName property that is derived from combining FirstName and Lastname in the model but the FullName field isn't actually in the database. Complex types are not included in the insert statement - This keeps the List out of the insert even without the Editable attribute. 
+`Dapper.MoCRUD.ModelGenerator` holds a T4 template (`ModelGenerator.tt.pp`) that reads a SQL Server schema and writes one class per table with `[Table]`, `[Key]` and `[Column]` attributes. It targets SQL Server only and is maintained as-is from the upstream project.
 
-[ReadOnly(true)] - Properties decorated with ReadOnly(true) are only used for selects and are excluded from inserts and updates. This would be useful for fields like CreatedDate where the database generates the date on insert and you never want to modify it. 
+## Tests
 
-[IgnoreSelect] - Excludes the property from selects
+`Dapper.MoCRUDTests` is a console runner (`net8.0` and `net472`). By default it creates a SQLite database and runs every test against it; the SQL Server, PostgreSQL, MySQL and DB2 runs are commented out in `Program.cs` because they need a server.
 
-[IgnoreInsert] - Excludes the property from inserts
+```sh
+dotnet run --project Dapper.MoCRUDTests -c Release -f net8.0
+```
 
-[IgnoreUpdate] - Excludes the property from updates
+## License
 
-[NotMapped] - Excludes the property from all operations
-
-
-Do you have a comprehensive list of examples?
----------------------
-Dapper.MoCRUD has a basic test suite in the [test project](https://github.com/idas4you/Dapper.MoCRUD/blob/master/Dapper.moCRUDTests/Tests.cs)
-                                                          
-
-
+Apache-2.0 – see [License.txt](License.txt). The original Dapper.SimpleCRUD is copyright Eric Coffman.
