@@ -314,8 +314,46 @@ namespace Dapper.MoCRUDTests
             using (var connection = GetOpenConnection())
             {
                 var id = connection.Insert<long, BigCar>(new BigCar { Make = "Big", Model = "Car" });
-                connection.Delete<BigCar>(id);
+                (id > 2147483649).IsTrue();
+                connection.Get<BigCar>(id).Make.IsEqualTo("Big");
+                connection.Delete<BigCar>(id).IsEqualTo(1);
+            }
+        }
 
+        public void TestInsertUsingOtherIntegralKeyTypes()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                //the identity is read back for every integral key type, not only int and long
+                short shortId = connection.Insert<short, User>(new User { Name = "short", Age = 1 });
+                (shortId > 0).IsTrue();
+                uint uintId = connection.Insert<uint, User>(new User { Name = "uint", Age = 1 });
+                (uintId > (uint)shortId).IsTrue();
+                ushort ushortId = connection.Insert<ushort, User>(new User { Name = "ushort", Age = 1 });
+                (ushortId > uintId).IsTrue();
+                connection.Get<User>(ushortId).Name.IsEqualTo("ushort");
+                connection.Execute("Delete from Users");
+            }
+        }
+
+        public async Task TestInsertAfterDeleteReturnsNewIdentity()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                //the entity keeps its old Id after the delete; a key that is not inserted must still come from the database
+                var user = new User { Name = "Reinserted", Age = 1 };
+                var firstId = connection.Insert(user).Value;
+                user.Id = firstId;
+                connection.Delete(user).IsEqualTo(1);
+
+                var secondId = connection.Insert(user).Value;
+                (secondId != firstId).IsTrue();
+                connection.Get<User>(secondId).Name.IsEqualTo("Reinserted");
+
+                var thirdId = (await connection.InsertAsync(user)).Value;
+                (thirdId != secondId).IsTrue();
+                connection.RecordCount<User>(new { Name = "Reinserted" }).IsEqualTo(2);
+                connection.Execute("Delete from Users");
             }
         }
 
@@ -1248,6 +1286,30 @@ namespace Dapper.MoCRUDTests
             }
         }
 
+        public async Task TestGetListPagedAsync()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                int x = 0;
+                do
+                {
+                    connection.Insert(new User { Name = "Person " + x, Age = x, CreatedDate = DateTime.Now, ScheduledDayOff = DayOfWeek.Thursday });
+                    x++;
+                } while (x < 30);
+
+                //the async overload orders its optional parameters (conditions, parameters, orderby)
+                var page = (await connection.GetListPagedAsync<User>(2, 10, "where Age >= @Age", new { Age = 5 }, "Age desc")).ToList();
+                page.Count.IsEqualTo(10);
+                page.First().Age.IsEqualTo(19);
+                var named = (await connection.GetListPagedAsync<User>(3, 10, orderby: "Age")).ToList();
+                named.First().Age.IsEqualTo(20);
+
+                //an order by passed in the synchronous position is rejected instead of being ignored
+                await AssertThrowsAsync<ArgumentException>(() => connection.GetListPagedAsync<User>(1, 10, "where Age > 0", "Age desc"));
+                connection.Execute("Delete from Users");
+            }
+        }
+
         public void TestGetListPagedWithParameters()
         {
             using (var connection = GetOpenConnection())
@@ -1491,6 +1553,19 @@ namespace Dapper.MoCRUDTests
                 connection.DeleteList<User>(new { ScheduledDayOff = (DayOfWeek?)DayOfWeek.Thursday }).IsEqualTo(1);
                 connection.RecordCount<User>().IsEqualTo(0);
             }
+        }
+
+        private static async Task AssertThrowsAsync<TException>(Func<Task> action) where TException : Exception
+        {
+            try
+            {
+                await action();
+            }
+            catch (TException)
+            {
+                return;
+            }
+            throw new ApplicationException("Expected " + typeof(TException).Name);
         }
 
         private static void AssertThrows<TException>(Action action) where TException : Exception

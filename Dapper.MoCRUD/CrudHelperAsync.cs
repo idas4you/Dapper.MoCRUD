@@ -135,8 +135,9 @@ namespace Dapper.MoCrud
         /// <para>By default queries the table matching the class name</para>
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
         /// <para>conditions is an SQL where clause ex: "where name='bob'" or "where age>=@Age" - not required </para>
-        /// <para>orderby is a column or list of columns to order by ex: "lastname, age desc" - not required - default is by primary key</para>
         /// <para>parameters is an anonymous type to pass in named parameter values: new { Age = 15 }</para>
+        /// <para>orderby is a column or list of columns to order by ex: "lastname, age desc" - not required - default is by primary key</para>
+        /// <para>Note the parameter order differs from the synchronous GetListPaged (conditions, orderby, parameters); prefer named arguments</para>
         /// <para>Returns a list of entities that match where conditions</para>
         /// </summary>
         /// <typeparam name="T"></typeparam>
@@ -144,13 +145,18 @@ namespace Dapper.MoCrud
         /// <param name="pageNumber"></param>
         /// <param name="rowsPerPage"></param>
         /// <param name="conditions"></param>
-        /// <param name="orderby"></param>
         /// <param name="parameters"></param>
+        /// <param name="orderby"></param>
         /// <param name="transaction"></param>
         /// <param name="commandTimeout"></param>
         /// <returns>Gets a list of entities with optional exact match where conditions</returns>
         public static async Task<IEnumerable<T>> GetListPagedAsync<T>(this IDbConnection connection, int pageNumber, int rowsPerPage, string conditions = "", object parameters = null, string orderby = "", IDbTransaction transaction = null, int? commandTimeout = null)
         {
+            // A string here is almost always an orderby passed in the synchronous method's position; Dapper
+            // cannot use a string as a parameter bag, so fail with a clear message instead of ignoring it.
+            if (parameters is string)
+                throw new ArgumentException("GetListPagedAsync takes (pageNumber, rowsPerPage, conditions, parameters, orderby); pass the order by clause as orderby:", nameof(parameters));
+
             string query = getListPaged<T>(pageNumber, rowsPerPage, conditions, ref orderby);
 
             return await connection.QueryAsync<T>(query, parameters, transaction, commandTimeout);
