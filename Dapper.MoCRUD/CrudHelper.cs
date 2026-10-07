@@ -817,6 +817,7 @@ namespace Dapper.MoCrud
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
         /// <para>Deletes records where that match the where clause</para>
         /// <para>whereConditions is an anonymous type to filter the results ex: new {Category = 1, SubCategory=2}</para>
+        /// <para>whereConditions must carry at least one property; an empty filter throws instead of deleting every row</para>
         /// <para>The number of records affected</para>
         /// <para>Supports transaction and command timeout</para>
         /// </summary>
@@ -837,18 +838,20 @@ namespace Dapper.MoCrud
         {
             var currenttype = typeof(TEntity);
 
+            // An empty filter must never turn into an unfiltered delete. Callers that really want
+            // every row deleted can say so with the string overload ("where 1=1").
+            var whereprops = GetAllProperties(whereConditions).Where(p => p.CanRead && p.GetIndexParameters().Length == 0).ToArray();
+            if (!whereprops.Any())
+                throw new ArgumentException("DeleteList<T> requires at least one condition; pass an object with properties, or use the where clause overload to delete every row explicitly");
+
             var sb = new StringBuilder();
-            StringBuilderCache(sb, $"{currenttype.FullName}_DeleteWhere{whereConditions?.GetType()?.FullName}", tmpSb =>
+            StringBuilderCache(sb, $"{currenttype.FullName}_DeleteWhere{whereConditions.GetType().FullName}", tmpSb =>
             {
                 var name = GetTableName(currenttype);
 
-                var whereprops = GetAllProperties(whereConditions).ToArray();
                 tmpSb.AppendFormat("Delete from {0}", name);
-                if (whereprops.Any())
-                {
-                    tmpSb.Append(" where ");
-                    BuildWhere<TEntity>(tmpSb, whereprops);
-                }
+                tmpSb.Append(" where ");
+                BuildWhere<TEntity>(tmpSb, whereprops);
             });
 
             var sql = sb.ToString();
@@ -864,7 +867,7 @@ namespace Dapper.MoCrud
         /// <para>By default deletes records in the table matching the class name</para>
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
         /// <para>Deletes records where that match the where clause</para>
-        /// <para>conditions is an SQL where clause ex: "where name='bob'" or "where age>=@Age"</para>
+        /// <para>conditions is an SQL where clause and must start with the WHERE keyword ex: "where name='bob'" or "where age>=@Age"</para>
         /// <para>parameters is an anonymous type to pass in named parameter values: new { Age = 15 }</para>
         /// <para>Supports transaction and command timeout</para>
         /// </summary>
@@ -877,26 +880,35 @@ namespace Dapper.MoCrud
         /// <returns>The number of records affected</returns>
         public static int DeleteList<T>(this IDbConnection connection, string conditions, object parameters = null, IDbTransaction transaction = null, int? commandTimeout = null)
         {
+            string sql = deleteList<T>(conditions);
+
+            return connection.Execute(sql, parameters, transaction, commandTimeout);
+        }
+
+        private static readonly Regex DeleteWhereStart = new Regex(@"^\s*where\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        // The caller's raw conditions are not cached: they may embed literal values, so caching
+        // them would grow without bound and would also skip the validation on later calls.
+        private static string deleteList<T>(string conditions)
+        {
+            if (string.IsNullOrWhiteSpace(conditions))
+                throw new ArgumentException("DeleteList<T> requires a where clause");
+            if (!DeleteWhereStart.IsMatch(conditions))
+                throw new ArgumentException("DeleteList<T> requires a where clause and must start with the WHERE keyword");
+
             var currenttype = typeof(T);
-            var masterSb = new StringBuilder();
+            var name = GetTableName(currenttype);
 
-            StringBuilderCache(masterSb, $"{typeof(T).FullName}_DeleteWhere{conditions}", sb =>
-            {
-                if (string.IsNullOrEmpty(conditions))
-                    throw new ArgumentException("DeleteList<T> requires a where clause");
-                if (!conditions.ToLower().Contains("where"))
-                    throw new ArgumentException("DeleteList<T> requires a where clause and must contain the WHERE keyword");
+            var sb = new StringBuilder();
+            sb.AppendFormat("Delete from {0}", name);
+            sb.Append(" " + conditions);
 
-                var name = GetTableName(currenttype);
+            var sql = sb.ToString();
 
-                sb.AppendFormat("Delete from {0}", name);
-                sb.Append(" " + conditions);
-            });
+            if (Debugger.IsAttached) { Trace.WriteLine($"DeleteList<{currenttype}>: {sql}"); }
+            if (_logger != null) { _logger.LogTrace($"DeleteList<{currenttype}>: {sql}"); }
 
-            if (Debugger.IsAttached) { Trace.WriteLine($"DeleteList<{currenttype}>: {masterSb}"); }
-            if (_logger != null) { _logger.LogTrace($"DeleteList<{currenttype}>: {masterSb}"); }
-
-            return connection.Execute(masterSb.ToString(), parameters, transaction, commandTimeout);
+            return sql;
         }
 
         /// <summary>

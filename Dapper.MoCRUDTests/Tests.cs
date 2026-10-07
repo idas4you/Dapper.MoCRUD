@@ -1292,6 +1292,77 @@ namespace Dapper.MoCRUDTests
             }
         }
 
+        public void TestDeleteListRejectsEmptyWhereObject()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                connection.Insert(new User { Name = "Keep me", Age = 10, CreatedDate = DateTime.Now, ScheduledDayOff = DayOfWeek.Thursday });
+
+                //none of these carry a condition, so none of them may delete anything
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>(new { }));
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>((object)null));
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>(5));
+
+                connection.RecordCount<User>().IsEqualTo(1);
+                connection.Execute("Delete from Users");
+            }
+        }
+
+        public void TestDeleteListRejectsConditionsWithoutLeadingWhere()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                connection.Insert(new User { Name = "Keep me", Age = 10, CreatedDate = DateTime.Now, ScheduledDayOff = DayOfWeek.Thursday });
+
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>(""));
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>("   "));
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>("age > 9"));
+                //'where' appearing later in the text is not a where clause
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>("order by somewhere"));
+                AssertThrows<ArgumentException>(() => connection.DeleteList<User>("/* where */"));
+
+                connection.RecordCount<User>().IsEqualTo(1);
+                connection.Execute("Delete from Users");
+            }
+        }
+
+        public async Task TestDeleteListAsync()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                int x = 0;
+                do
+                {
+                    connection.Insert(new User { Name = "Person " + x, Age = x, CreatedDate = DateTime.Now, ScheduledDayOff = DayOfWeek.Thursday });
+                    x++;
+                } while (x < 10);
+
+                (await connection.DeleteListAsync<User>(new { age = 9 })).IsEqualTo(1);
+                (await connection.DeleteListAsync<User>("where age >= @Age", new { Age = 7 })).IsEqualTo(2);
+                connection.RecordCount<User>().IsEqualTo(7);
+
+                //the async overloads share the guards of the sync ones
+                AssertThrows<ArgumentException>(() => connection.DeleteListAsync<User>(new { }));
+                AssertThrows<ArgumentException>(() => connection.DeleteListAsync<User>("age > 1"));
+                connection.RecordCount<User>().IsEqualTo(7);
+
+                connection.Execute("Delete from Users");
+            }
+        }
+
+        private static void AssertThrows<TException>(Action action) where TException : Exception
+        {
+            try
+            {
+                action();
+            }
+            catch (TException)
+            {
+                return;
+            }
+            throw new ApplicationException("Expected " + typeof(TException).Name);
+        }
+
         public void TestRecordCountWhereClause()
         {
             using (var connection = GetOpenConnection())
