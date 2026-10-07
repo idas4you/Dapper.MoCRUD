@@ -1,5 +1,5 @@
 ﻿using System;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Data.SQLite;
 using System.Diagnostics;
 using System.IO;
@@ -13,10 +13,13 @@ namespace Dapper.MoCRUDTests
 {
     class Program
     {
-        public const string SQLServerName = @".\sqlexpress";
+        public const string SQLServerName = @"localhost";
 
         static void Main()
         {
+            // custom ID type used by the OfficeId tests, needed for every dialect
+            Dapper.SqlMapper.AddTypeHandler(new OfficeId.MapperTypeHandler());
+
             // SqlServer
             //Setup();
             //RunTests();
@@ -43,7 +46,7 @@ namespace Dapper.MoCRUDTests
 
         private static void Setup()
         {
-            using (var connection = new SqlConnection($@"Data Source={SQLServerName};Initial Catalog=Master;Integrated Security=True"))
+            using (var connection = new SqlConnection($@"Data Source={SQLServerName};Initial Catalog=Master;Integrated Security=True;TrustServerCertificate=True"))
             {
                 connection.Open();
                 try
@@ -56,10 +59,11 @@ namespace Dapper.MoCRUDTests
                 connection.Execute(@" CREATE DATABASE DappermoCRUDTestDb; ");
             }
 
-            using (var connection = new SqlConnection($@"Data Source ={SQLServerName};Initial Catalog=DappermoCRUDTestDb;Integrated Security=True"))
+            using (var connection = new SqlConnection($@"Data Source ={SQLServerName};Initial Catalog=DappermoCRUDTestDb;Integrated Security=True;TrustServerCertificate=True"))
             {
                 connection.Open();
                 connection.Execute(@" create table Users (Id int IDENTITY(1,1) not null, Name nvarchar(100) not null, Age int not null, ScheduledDayOff int null, CreatedDate datetime DEFAULT(getdate())) ");
+                connection.Execute(@" create table UsersWithOffice (Id int IDENTITY(1,1) not null, Name nvarchar(100) not null, Age int not null, Office int null) ");
                 connection.Execute(@" create table Car (CarId int IDENTITY(1,1) not null, Id int null, Make nvarchar(100) not null, Model nvarchar(100) not null) ");
                 connection.Execute(@" create table BigCar (CarId bigint IDENTITY(2147483650,1) not null, Make nvarchar(100) not null, Model nvarchar(100) not null) ");
                 connection.Execute(@" create table City (Name nvarchar(100) not null, Population int not null) ");
@@ -117,6 +121,7 @@ namespace Dapper.MoCRUDTests
             {
                 connection.Open();
                 connection.Execute(@" CREATE TABLE Users (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name nvarchar(100) not null, Age int not null, ScheduledDayOff int null, CreatedDate datetime default current_timestamp ) ");
+                connection.Execute(@" CREATE TABLE UsersWithOffice (Id INTEGER PRIMARY KEY AUTOINCREMENT, Name nvarchar(100) not null, Age int not null, Office int null) ");
                 connection.Execute(@" CREATE TABLE Car (CarId INTEGER PRIMARY KEY AUTOINCREMENT, Id INTEGER null, Make nvarchar(100) not null, Model nvarchar(100) not null) ");
                 connection.Execute(@" CREATE TABLE BigCar (CarId INTEGER PRIMARY KEY AUTOINCREMENT, Make nvarchar(100) not null, Model nvarchar(100) not null) ");
                 connection.Execute(@" insert into BigCar (CarId,Make,Model) Values (2147483649,'car','car') ");
@@ -178,7 +183,7 @@ namespace Dapper.MoCRUDTests
             // Write result
             Console.WriteLine("Time elapsed: {0}", stopwatch.Elapsed);
 
-            using (var connection = new SqlConnection($@"Data Source={SQLServerName};Initial Catalog=Master;Integrated Security=True"))
+            using (var connection = new SqlConnection($@"Data Source={SQLServerName};Initial Catalog=Master;Integrated Security=True;TrustServerCertificate=True"))
             {
                 connection.Open();
                 try

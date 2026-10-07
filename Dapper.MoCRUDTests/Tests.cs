@@ -1,5 +1,5 @@
 ﻿using System.Data;
-using System.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using System.Diagnostics;
 using System.Linq;
 using System.Collections.Generic;
@@ -171,6 +171,17 @@ namespace Dapper.MoCRUDTests
         public string Name { get; set; }
         public int Age { get; set; }
     }
+
+    [Table("UsersWithOffice")]
+    public class UserWithOffice
+    {
+        [Key]
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public int Age { get; set; }
+        public OfficeId? Office { get; set; }
+    }
+
     public class KeyMaster
     {
         [Key, Required]
@@ -215,7 +226,7 @@ namespace Dapper.MoCRUDTests
             }
             else
             {
-                connection = new SqlConnection($@"Data Source={Program.SQLServerName};Initial Catalog=DapperSimpleCrudTestDb;Integrated Security=True;MultipleActiveResultSets=true;");
+                connection = new SqlConnection($@"Data Source={Program.SQLServerName};Initial Catalog=DappermoCRUDTestDb;Integrated Security=True;MultipleActiveResultSets=true;TrustServerCertificate=True;");
                 CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);
             }
 
@@ -421,6 +432,58 @@ namespace Dapper.MoCRUDTests
                 var user = connection.GetList<User>("where Age > @Age", new { Age = 10 });
                 user.Count().IsEqualTo(1);
                 connection.Execute("Delete from Users");
+            }
+        }
+
+        public void Tests_Insert_GetList_WithOfficeId()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId1", Office = null });
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId2", Office = new OfficeId(123) });
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId3", Office = new OfficeId(123) });
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId4", Office = new OfficeId(456) });
+
+                var users = connection.GetList<UserWithOffice>(new { Office = new OfficeId(123) }).ToList();
+                users.Count.IsEqualTo(2);
+
+                users[0].Office.HasValue.IsTrue();
+                users[0].Office.Value.Id.IsEqualTo(123);
+
+                connection.Execute("Delete from UsersWithOffice");
+            }
+        }
+
+        public void Tests_Update_Get_WithOfficeId()
+        {
+            int user1Id = 0;
+            using (var connection = GetOpenConnection())
+            {
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId1", Office = null });
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId2", Office = new OfficeId(123) });
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId3", Office = new OfficeId(123) });
+                connection.Insert(new UserWithOffice { Name = "TestsGetListWithOfficeId4", Office = new OfficeId(456) });
+
+                var userCount = connection.RecordCount<UserWithOffice>();
+                userCount.IsEqualTo(4);
+
+                var user1 = connection.GetList<UserWithOffice>(new { Name = "TestsGetListWithOfficeId1" }).FirstOrDefault();
+                user1.Name.IsEqualTo("TestsGetListWithOfficeId1");
+                user1.Office.IsNull();
+                user1Id = user1.Id;
+
+                user1.Office = new OfficeId(999);
+                connection.Update(user1);
+            }
+
+            using (var connection = GetOpenConnection())
+            {
+                var user1again = connection.Get<UserWithOffice>(user1Id);
+                user1again.Name.IsEqualTo("TestsGetListWithOfficeId1");
+                user1again.Office.HasValue.IsTrue();
+                user1again.Office.Value.Id.IsEqualTo(999);
+
+                connection.Execute("Delete from UsersWithOffice");
             }
         }
 
@@ -1465,7 +1528,7 @@ namespace Dapper.MoCRUDTests
                 item.IgnoreSelect.IsNull();
 
                 //verify the column is really there via straight dapper
-                var fromDapper = connection.Query<IgnoreColumns>("Select * from IgnoreColumns where Id = @Id", new { id = itemId }).First();
+                var fromDapper = connection.Query<IgnoreColumns>("Select * from IgnoreColumns where Id = @Id", new { Id = itemId }).First();
                 fromDapper.IgnoreSelect.IsEqualTo("OriginalSelect");
 
                 //change value and update
@@ -1476,7 +1539,7 @@ namespace Dapper.MoCRUDTests
                 item = connection.Get<IgnoreColumns>(itemId);
                 item.IgnoreUpdate.IsEqualTo("OriginalUpdate");
 
-                var allColumnDapper = connection.Query<IgnoreColumns>("Select IgnoreAll from IgnoreColumns where Id = @Id", new { id = itemId }).First();
+                var allColumnDapper = connection.Query<IgnoreColumns>("Select IgnoreAll from IgnoreColumns where Id = @Id", new { Id = itemId }).First();
                 allColumnDapper.IgnoreAll.IsNull();
 
                 connection.Delete<IgnoreColumns>(itemId);
