@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using static Dapper.SqlMapper;
 
@@ -15,6 +16,14 @@ namespace Dapper.MoCrud
     /// </summary>
     public static partial class CrudHelper
     {
+        // Generic definitions used by the async interface fallbacks, see the sync counterparts in CrudHelper.cs
+        private static readonly MethodInfo InsertAsyncDefinition =
+            ((Func<IDbConnection, object, IDbTransaction, int?, Task<object>>)InsertAsync<object, object>).Method.GetGenericMethodDefinition();
+        private static readonly MethodInfo UpdateAsyncDefinition =
+            ((Func<IDbConnection, object, IDbTransaction, int?, CancellationToken?, Task<int>>)UpdateAsync<object>).Method.GetGenericMethodDefinition();
+        private static readonly MethodInfo UpdateAsyncWithPropertiesDefinition =
+            ((Func<IDbConnection, object, IEnumerable<string>, IDbTransaction, int?, CancellationToken?, Task<int>>)UpdateAsync<object>).Method.GetGenericMethodDefinition();
+
         /// <summary>
         /// <para>By default queries the table matching the class name asynchronously </para>
         /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
@@ -182,9 +191,8 @@ namespace Dapper.MoCrud
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return await (Task<TKey>)typeof(CrudHelper)
-                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(InsertAsync) && methodInfo.GetGenericArguments().Count() == 2).Single()
-                    .MakeGenericMethod(new Type[] { typeof(TKey), entityToInsert.GetType() })
+                return await (Task<TKey>)InsertAsyncDefinition
+                    .MakeGenericMethod(typeof(TKey), entityToInsert.GetType())
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
             }
 
@@ -215,37 +223,50 @@ namespace Dapper.MoCrud
         ///  <param name="entityToUpdate"></param>
         /// <param name="transaction"></param>
         /// <param name="commandTimeout"></param>
+        /// <param name="token"></param>
         /// <returns>The number of affected records</returns>
-        public static async Task<int> UpdateAsync<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IDbTransaction transaction = null, int? commandTimeout = null, System.Threading.CancellationToken? token = null)
+        public static async Task<int> UpdateAsync<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IDbTransaction transaction = null, int? commandTimeout = null, CancellationToken? token = null)
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                var test = typeof(CrudHelper).GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1).ToList();
-
-                return await (Task<int>)typeof(CrudHelper)
-                   .GetMethods().Where(methodInfo => methodInfo.Name == nameof(UpdateAsync) && methodInfo.GetGenericArguments().Count() == 1 && methodInfo.GetParameters().Length == 5).Single()
-                   .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
+                return await (Task<int>)UpdateAsyncDefinition
+                   .MakeGenericMethod(entityToUpdate.GetType())
                    .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout, token });
             }
             string sql = update(entityToUpdate);
 
-            System.Threading.CancellationToken cancelToken = token ?? default(System.Threading.CancellationToken);
+            CancellationToken cancelToken = token ?? default(CancellationToken);
             return await connection.ExecuteAsync(new CommandDefinition(sql, entityToUpdate, transaction, commandTimeout, cancellationToken: cancelToken));
         }
 
-        public static async Task<int> UpdateAsync<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IEnumerable<string> properties, IDbTransaction transaction = null, int? commandTimeout = null, System.Threading.CancellationToken? token = null)
+        /// <summary>
+        /// <para>Updates a record or records in the database asynchronously, setting only the properties named in the properties param</para>
+        /// <para>By default updates records in the table matching the class name</para>
+        /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
+        /// <para>Updates records where the Id property and properties with the [Key] attribute match those in the database.</para>
+        /// <para>Supports transaction and command timeout</para>
+        /// <para>Returns number of rows affected</para>
+        /// </summary>
+        /// <param name="connection"></param>
+        /// <param name="entityToUpdate"></param>
+        /// <param name="properties"></param>
+        /// <param name="transaction"></param>
+        /// <param name="commandTimeout"></param>
+        /// <param name="token"></param>
+        /// <returns>The number of affected records</returns>
+        public static async Task<int> UpdateAsync<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IEnumerable<string> properties, IDbTransaction transaction = null, int? commandTimeout = null, CancellationToken? token = null)
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return await (Task<int>)typeof(CrudHelper)
-                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1).Single()
-                    .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
-                    .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });
+                return await (Task<int>)UpdateAsyncWithPropertiesDefinition
+                    .MakeGenericMethod(entityToUpdate.GetType())
+                    .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout, token });
             }
 
             string sql = update(entityToUpdate, properties);
 
-            return await connection.ExecuteAsync(new CommandDefinition(sql, entityToUpdate, transaction, commandTimeout));
+            CancellationToken cancelToken = token ?? default(CancellationToken);
+            return await connection.ExecuteAsync(new CommandDefinition(sql, entityToUpdate, transaction, commandTimeout, cancellationToken: cancelToken));
         }
 
         /// <summary>

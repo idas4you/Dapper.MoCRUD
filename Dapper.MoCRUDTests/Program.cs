@@ -166,6 +166,13 @@ namespace Dapper.MoCRUDTests
         }
 
 
+        // invoke a test method and wait for async tests so their failures surface in the runner
+        private static void RunTest(Tests tester, MethodInfo method)
+        {
+            if (method.Invoke(tester, null) is System.Threading.Tasks.Task task)
+                task.GetAwaiter().GetResult();
+        }
+
         private static void RunTests()
         {
             var stopwatch = Stopwatch.StartNew();
@@ -174,7 +181,7 @@ namespace Dapper.MoCRUDTests
             {
                 var testwatch = Stopwatch.StartNew();
                 Console.Write("Running " + method.Name + " in sql server");
-                method.Invoke(sqltester, null);
+                RunTest(sqltester, method);
                 testwatch.Stop();
                 Console.WriteLine(" - OK! {0}ms", testwatch.ElapsedMilliseconds);
             }
@@ -206,7 +213,7 @@ namespace Dapper.MoCRUDTests
             {
                 var testwatch = Stopwatch.StartNew();
                 Console.Write("Running " + method.Name + " in PostgreSQL");
-                method.Invoke(pgtester, null);
+                RunTest(pgtester, method);
                 Console.WriteLine(" - OK! {0}ms", testwatch.ElapsedMilliseconds);
             }
             stopwatch.Stop();
@@ -226,7 +233,7 @@ namespace Dapper.MoCRUDTests
                 if (method.Name.Contains("Schema")) continue;
                 var testwatch = Stopwatch.StartNew();
                 Console.Write("Running " + method.Name + " in SQLite");
-                method.Invoke(pgtester, null);
+                RunTest(pgtester, method);
                 Console.WriteLine(" - OK! {0}ms", testwatch.ElapsedMilliseconds);
             }
             stopwatch.Stop();
@@ -247,7 +254,7 @@ namespace Dapper.MoCRUDTests
 
                 var testwatch = Stopwatch.StartNew();
                 Console.Write("Running " + method.Name + " in MySQL");
-                method.Invoke(mysqltester, null);
+                RunTest(mysqltester, method);
                 Console.WriteLine(" - OK! {0}ms", testwatch.ElapsedMilliseconds);
             }
             stopwatch.Stop();
@@ -319,7 +326,7 @@ namespace Dapper.MoCRUDTests
                 if (method.Name.Contains("Guid")) continue;
                 var testwatch = Stopwatch.StartNew();
                 Console.Write("Running " + method.Name + " in DB2");
-                method.Invoke(db2tester, null);
+                RunTest(db2tester, method);
                 Console.WriteLine(" - OK! {0}ms", testwatch.ElapsedMilliseconds);
             }
             stopwatch.Stop();

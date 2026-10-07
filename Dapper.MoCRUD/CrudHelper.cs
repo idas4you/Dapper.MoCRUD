@@ -40,6 +40,15 @@ namespace Dapper.MoCrud
         private static ITableNameResolver _tableNameResolver = new TableNameResolver();
         private static IColumnNameResolver _columnNameResolver = new ColumnNameResolver();
 
+        // Generic definitions used by the interface fallbacks. Resolving them through a delegate lets the
+        // compiler pick the exact overload, instead of scanning GetMethods() by name and parameter count.
+        private static readonly MethodInfo InsertDefinition =
+            ((Func<IDbConnection, object, IDbTransaction, int?, object>)Insert<object, object>).Method.GetGenericMethodDefinition();
+        private static readonly MethodInfo UpdateDefinition =
+            ((Func<IDbConnection, object, IDbTransaction, int?, int>)Update<object>).Method.GetGenericMethodDefinition();
+        private static readonly MethodInfo UpdateWithPropertiesDefinition =
+            ((Func<IDbConnection, object, IEnumerable<string>, IDbTransaction, int?, int>)Update<object>).Method.GetGenericMethodDefinition();
+
         /// <summary>
         /// Append a Cached version of a strinbBuilderAction result based on a cacheKey
         /// </summary>
@@ -478,9 +487,8 @@ namespace Dapper.MoCrud
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (TKey)typeof(CrudHelper)
-                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Insert) && methodInfo.GetGenericArguments().Count() == 2).Single()
-                    .MakeGenericMethod(new Type[] { typeof(TKey), entityToInsert.GetType() })
+                return (TKey)InsertDefinition
+                    .MakeGenericMethod(typeof(TKey), entityToInsert.GetType())
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
             }
 
@@ -575,9 +583,8 @@ namespace Dapper.MoCrud
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (int)typeof(CrudHelper)
-                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1 && methodInfo.GetParameters().Length == 4).Single()
-                    .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
+                return (int)UpdateDefinition
+                    .MakeGenericMethod(entityToUpdate.GetType())
                     .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout });
             }
 
@@ -634,9 +641,8 @@ namespace Dapper.MoCrud
         {
             if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
             {
-                return (int)typeof(CrudHelper)
-                    .GetMethods().Where(methodInfo => methodInfo.Name == nameof(Update) && methodInfo.GetGenericArguments().Count() == 1).Single()
-                    .MakeGenericMethod(new Type[] { entityToUpdate.GetType() })
+                return (int)UpdateWithPropertiesDefinition
+                    .MakeGenericMethod(entityToUpdate.GetType())
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });
             }
 

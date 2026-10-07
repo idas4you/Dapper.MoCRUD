@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Collections.Generic;
 using System;
+using System.Threading.Tasks;
 using System.Data.SQLite;
 using MySql.Data.MySqlClient;
 using Npgsql;
@@ -857,7 +858,7 @@ namespace Dapper.MoCRUDTests
             }
         }
 
-        public async void MultiInsertWithGuidAsync()
+        public async Task MultiInsertWithGuidAsync()
         {
             using (var connection = GetOpenConnection())
             {
@@ -897,7 +898,7 @@ namespace Dapper.MoCRUDTests
             }
         }
 
-        public async void TestDeleteByIdAsync()
+        public async Task TestDeleteByIdAsync()
         {
             using (var connection = GetOpenConnection())
             {
@@ -1034,7 +1035,7 @@ namespace Dapper.MoCRUDTests
         }
 
 
-        public async void TestInsertWithMultiplePrimaryKeysAsync()
+        public async Task TestInsertWithMultiplePrimaryKeysAsync()
         {
             using (var connection = GetOpenConnection())
             {
@@ -1421,7 +1422,7 @@ namespace Dapper.MoCRUDTests
             }
         }
 
-        public async void TestInsertAsyncUsingInterface()
+        public async Task TestInsertAsyncUsingInterface()
         {
             using (var connection = GetOpenConnection())
             using (var transaction = connection.BeginTransaction())
@@ -1477,7 +1478,7 @@ namespace Dapper.MoCRUDTests
             }
         }
 
-        public async void TestUpdateAsyncUsingInterface()
+        public async Task TestUpdateAsyncUsingInterface()
         {
             using (var connection = GetOpenConnection())
             using (var transaction = connection.BeginTransaction())
@@ -1509,6 +1510,58 @@ namespace Dapper.MoCRUDTests
                 var city = connection.GetList<CityWithIName>(new { Name = "Montreal" }, transaction).FirstOrDefault();
                 city.Population.IsEqualTo(6000);
 
+            }
+        }
+
+        public void TestUpdateUsingGenericLimitedFieldsUsingInterface()
+        {
+            using (var connection = GetOpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                INameColumn newUser = new UserWithIName
+                {
+                    Age = 40,
+                    Name = "Jonathan Larouche",
+                    ScheduledDayOff = DayOfWeek.Sunday,
+                    CreatedDate = new DateTime(2000, 1, 1)
+                };
+
+                ((UserWithIName)newUser).Id = connection.Insert(newUser, transaction).Value;
+
+                //only Age is listed, so the changed Name must not reach the database
+                ((UserWithIName)newUser).Age = 41;
+                newUser.Name = "Changed Name";
+                connection.Update(newUser, new[] { "Age" }, transaction).IsEqualTo(1);
+
+                var user = connection.Get<UserWithIName>(((UserWithIName)newUser).Id, transaction);
+                user.Age.IsEqualTo(41);
+                user.Name.IsEqualTo("Jonathan Larouche");
+            }
+        }
+
+        public async Task TestUpdateAsyncUsingGenericLimitedFieldsUsingInterface()
+        {
+            using (var connection = GetOpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                INameColumn newUser = new UserWithIName
+                {
+                    Age = 40,
+                    Name = "Jonathan Larouche",
+                    ScheduledDayOff = DayOfWeek.Sunday,
+                    CreatedDate = new DateTime(2000, 1, 1)
+                };
+
+                ((UserWithIName)newUser).Id = connection.Insert(newUser, transaction).Value;
+
+                //only Age is listed, so the changed Name must not reach the database
+                ((UserWithIName)newUser).Age = 41;
+                newUser.Name = "Changed Name";
+                (await connection.UpdateAsync(newUser, new[] { "Age" }, transaction)).IsEqualTo(1);
+
+                var user = connection.Get<UserWithIName>(((UserWithIName)newUser).Id, transaction);
+                user.Age.IsEqualTo(41);
+                user.Name.IsEqualTo("Jonathan Larouche");
             }
         }
 
