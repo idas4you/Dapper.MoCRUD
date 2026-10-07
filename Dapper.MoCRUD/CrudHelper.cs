@@ -42,12 +42,20 @@ namespace Dapper.MoCrud
 
         // Generic definitions used by the interface fallbacks. Resolving them through a delegate lets the
         // compiler pick the exact overload, instead of scanning GetMethods() by name and parameter count.
+        // The marker type keeps the entity overloads apart from the (object id) ones, which would have the
+        // same signature if the definitions were taken with TEntity = object.
+        private sealed class RuntimeTypeMarker { }
         private static readonly MethodInfo InsertDefinition =
-            ((Func<IDbConnection, object, IDbTransaction, int?, object>)Insert<object, object>).Method.GetGenericMethodDefinition();
+            ((Func<IDbConnection, RuntimeTypeMarker, IDbTransaction, int?, object>)Insert<object, RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
         private static readonly MethodInfo UpdateDefinition =
-            ((Func<IDbConnection, object, IDbTransaction, int?, int>)Update<object>).Method.GetGenericMethodDefinition();
+            ((Func<IDbConnection, RuntimeTypeMarker, IDbTransaction, int?, int>)Update<RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
         private static readonly MethodInfo UpdateWithPropertiesDefinition =
-            ((Func<IDbConnection, object, IEnumerable<string>, IDbTransaction, int?, int>)Update<object>).Method.GetGenericMethodDefinition();
+            ((Func<IDbConnection, RuntimeTypeMarker, IEnumerable<string>, IDbTransaction, int?, int>)Update<RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
+        private static readonly MethodInfo DeleteDefinition =
+            ((Func<IDbConnection, RuntimeTypeMarker, IDbTransaction, int?, int>)Delete<RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
+
+        // MakeGenericMethod results for the runtime type dispatch, keyed by (definition, entity type, key type)
+        private static readonly ConcurrentDictionary<(MethodInfo, Type, Type), MethodInfo> RuntimeTypeMethods = new ConcurrentDictionary<(MethodInfo, Type, Type), MethodInfo>();
 
         /// <summary>
         /// Append a Cached version of a strinbBuilderAction result based on a cacheKey
@@ -68,6 +76,58 @@ namespace Dapper.MoCrud
             value = newSb.ToString();
             StringBuilderCacheDict.AddOrUpdate(cacheKey, value, (t, v) => value);
             sb.Append(value);
+        }
+
+        /// <summary>
+        /// <para>Clears the cached SQL fragments and the resolved table and column names</para>
+        /// <para>SetDialect, SetTableNameResolver and SetColumnNameResolver call this themselves; call it directly after changing the behaviour of a resolver that is already set</para>
+        /// </summary>
+        public static void ClearCache()
+        {
+            StringBuilderCacheDict.Clear();
+            TableNames.Clear();
+            ColumnNames.Clear();
+        }
+
+        // An interface has no columns of its own, so the public methods re-enter themselves with the runtime
+        // type. A base class is deliberately NOT dispatched: Insert<TBase>(derived) and Update<TBase>(derived)
+        // are documented to touch only the columns TBase declares, while the table and key still come from the
+        // runtime type. Cache keys therefore carry both types, see RuntimeTypeKey.
+        private static bool NeedsRuntimeTypeDispatch<TEntity>(TEntity entity)
+        {
+            return typeof(TEntity).IsInterface && entity != null;
+        }
+
+        // Key part for SQL whose columns come from TEntity but whose table and key come from the entity's runtime type
+        private static string RuntimeTypeKey<TEntity>(TEntity entity)
+        {
+            var runtimeType = entity.GetType();
+            return runtimeType == typeof(TEntity) ? TypeKey(runtimeType) : TypeKey(typeof(TEntity)) + "|as|" + TypeKey(runtimeType);
+        }
+
+        private static MethodInfo ForRuntimeType(MethodInfo definition, Type entityType, Type keyType = null)
+        {
+            return RuntimeTypeMethods.GetOrAdd((definition, entityType, keyType), k =>
+                k.Item3 == null ? k.Item1.MakeGenericMethod(k.Item2) : k.Item1.MakeGenericMethod(k.Item3, k.Item2));
+        }
+
+        // Assembly qualified so that anonymous types from different assemblies, which share a FullName, get separate entries
+        private static string TypeKey(Type type)
+        {
+            return type.AssemblyQualifiedName ?? type.FullName;
+        }
+
+        // Names of the properties whose value is null: BuildWhere emits "is null" for them, so that SQL
+        // must be cached apart from the "= @p" form built for the same type with values present
+        private static string NullKeySuffix(IEnumerable<PropertyInfo> props, object source)
+        {
+            if (source == null) return string.Empty;
+            var nulls = props
+                .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
+                .Where(p => { var v = p.GetValue(source, null); return v == null || v == DBNull.Value; })
+                .Select(p => p.Name)
+                .ToArray();
+            return nulls.Length == 0 ? string.Empty : "|null:" + string.Join(",", nulls);
         }
 
         /// <summary>
@@ -138,6 +198,9 @@ namespace Dapper.MoCrud
                     _getPagedListSql = "SELECT * FROM (SELECT ROW_NUMBER() OVER(ORDER BY {OrderBy}) AS PagedNumber, {SelectColumns} FROM {TableName} {WhereClause}) AS u WHERE PagedNumber BETWEEN (({PageNumber}-1) * {RowsPerPage} + 1) AND ({PageNumber} * {RowsPerPage})";
                     break;
             }
+
+            // cached names and SQL embed the previous dialect's quoting and parameter prefix
+            ClearCache();
         }
 
         public static void SetLogger(ILogger logger)
@@ -152,6 +215,7 @@ namespace Dapper.MoCrud
         public static void SetTableNameResolver(ITableNameResolver resolver)
         {
             _tableNameResolver = resolver;
+            ClearCache();
         }
 
         /// <summary>
@@ -161,6 +225,7 @@ namespace Dapper.MoCrud
         public static void SetColumnNameResolver(IColumnNameResolver resolver)
         {
             _columnNameResolver = resolver;
+            ClearCache();
         }
 
         /// <summary>
@@ -485,10 +550,9 @@ namespace Dapper.MoCrud
         /// <returns>The ID (primary key) of the newly inserted record if it is identity using the defined type, otherwise null</returns>
         public static TKey Insert<TKey, TEntity>(this IDbConnection connection, TEntity entityToInsert, IDbTransaction transaction = null, int? commandTimeout = null)
         {
-            if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
+            if (NeedsRuntimeTypeDispatch(entityToInsert))
             {
-                return (TKey)InsertDefinition
-                    .MakeGenericMethod(typeof(TKey), entityToInsert.GetType())
+                return (TKey)ForRuntimeType(InsertDefinition, entityToInsert.GetType(), typeof(TKey))
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
             }
 
@@ -581,10 +645,9 @@ namespace Dapper.MoCrud
         /// <returns>The number of affected records</returns>
         public static int Update<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IDbTransaction transaction = null, int? commandTimeout = null)
         {
-            if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
+            if (NeedsRuntimeTypeDispatch(entityToUpdate))
             {
-                return (int)UpdateDefinition
-                    .MakeGenericMethod(entityToUpdate.GetType())
+                return (int)ForRuntimeType(UpdateDefinition, entityToUpdate.GetType())
                     .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout });
             }
 
@@ -595,15 +658,14 @@ namespace Dapper.MoCrud
 
         private static string update<TEntity>(TEntity entityToUpdate)
         {
-            var currenttype = typeof(TEntity);
+            var idProps = GetIdProperties(entityToUpdate).ToList();
+
+            if (!idProps.Any())
+                throw new ArgumentException("Entity must have at least one [Key] or Id property");
+
             var sb = new StringBuilder();
-            StringBuilderCache(sb, $"{currenttype.FullName}_Update", tmpSb =>
+            StringBuilderCache(sb, $"{RuntimeTypeKey(entityToUpdate)}|Update{NullKeySuffix(idProps, entityToUpdate)}", tmpSb =>
             {
-                var idProps = GetIdProperties(entityToUpdate).ToList();
-
-                if (!idProps.Any())
-                    throw new ArgumentException("Entity must have at least one [Key] or Id property");
-
                 var name = GetTableName(entityToUpdate);
 
                 tmpSb.AppendFormat("update {0}", name);
@@ -639,10 +701,9 @@ namespace Dapper.MoCrud
         /// <returns>The number of affected records</returns>
         public static int Update<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IEnumerable<string> properties, IDbTransaction transaction = null, int? commandTimeout = null)
         {
-            if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
+            if (NeedsRuntimeTypeDispatch(entityToUpdate))
             {
-                return (int)UpdateWithPropertiesDefinition
-                    .MakeGenericMethod(entityToUpdate.GetType())
+                return (int)ForRuntimeType(UpdateWithPropertiesDefinition, entityToUpdate.GetType())
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout });
             }
 
@@ -653,19 +714,17 @@ namespace Dapper.MoCrud
 
         private static string update<TEntity>(TEntity entityToUpdate, IEnumerable<string> properties)
         {
-            var currenttype = typeof(TEntity);
-            var sb = new StringBuilder();
+            var idProps = GetIdProperties(entityToUpdate).ToList();
+
+            if (!idProps.Any())
+                throw new ArgumentException("Entity must have at least one [Key] or Id property");
 
             var propertyfilter = properties.ToList();
             propertyfilter.Sort();
 
-            StringBuilderCache(sb, $"{currenttype.FullName}_{string.Join("_", propertyfilter)}_Update", tmpSb =>
+            var sb = new StringBuilder();
+            StringBuilderCache(sb, $"{RuntimeTypeKey(entityToUpdate)}|Update|{string.Join("|", propertyfilter)}{NullKeySuffix(idProps, entityToUpdate)}", tmpSb =>
             {
-                var idProps = GetIdProperties(entityToUpdate).ToList();
-
-                if (!idProps.Any())
-                    throw new ArgumentException("Entity must have at least one [Key] or Id property");
-
                 var name = GetTableName(entityToUpdate);
 
                 tmpSb.AppendFormat("update {0}", name);
@@ -718,6 +777,12 @@ namespace Dapper.MoCrud
         /// <returns>The number of records affected</returns>
         public static int Delete<TEntity>(this IDbConnection connection, TEntity entityToDelete, IDbTransaction transaction = null, int? commandTimeout = null)
         {
+            if (NeedsRuntimeTypeDispatch(entityToDelete))
+            {
+                return (int)ForRuntimeType(DeleteDefinition, entityToDelete.GetType())
+                    .Invoke(null, new object[] { connection, entityToDelete, transaction, commandTimeout });
+            }
+
             string sql = delete(entityToDelete);
 
             return connection.Execute(sql, entityToDelete, transaction, commandTimeout);
@@ -725,15 +790,14 @@ namespace Dapper.MoCrud
 
         private static string delete<TEntity>(TEntity entityToDelete)
         {
-            var currenttype = typeof(TEntity);
+            var idProps = GetIdProperties(entityToDelete).ToList();
+
+            if (!idProps.Any())
+                throw new ArgumentException("Entity must have at least one [Key] or Id property");
+
             var sb = new StringBuilder();
-            StringBuilderCache(sb, $"{currenttype.FullName}_Delete", tmpSb =>
+            StringBuilderCache(sb, $"{RuntimeTypeKey(entityToDelete)}|Delete{NullKeySuffix(idProps, entityToDelete)}", tmpSb =>
             {
-                var idProps = GetIdProperties(entityToDelete).ToList();
-
-                if (!idProps.Any())
-                    throw new ArgumentException("Entity must have at least one [Key] or Id property");
-
                 var name = GetTableName(entityToDelete);
 
                 tmpSb.AppendFormat("delete from {0}", name);
@@ -845,13 +909,13 @@ namespace Dapper.MoCrud
                 throw new ArgumentException("DeleteList<T> requires at least one condition; pass an object with properties, or use the where clause overload to delete every row explicitly");
 
             var sb = new StringBuilder();
-            StringBuilderCache(sb, $"{currenttype.FullName}_DeleteWhere{whereConditions.GetType().FullName}", tmpSb =>
+            StringBuilderCache(sb, $"{TypeKey(currenttype)}|DeleteWhere|{TypeKey(whereConditions.GetType())}{NullKeySuffix(whereprops, whereConditions)}", tmpSb =>
             {
                 var name = GetTableName(currenttype);
 
                 tmpSb.AppendFormat("Delete from {0}", name);
                 tmpSb.Append(" where ");
-                BuildWhere<TEntity>(tmpSb, whereprops);
+                BuildWhere<TEntity>(tmpSb, whereprops, whereConditions);
             });
 
             var sql = sb.ToString();
@@ -966,7 +1030,7 @@ namespace Dapper.MoCrud
             if (whereprops.Any())
             {
                 sb.Append(" where ");
-                BuildWhere<T>(sb, whereprops);
+                BuildWhere<T>(sb, whereprops, whereConditions);
             }
 
             if (Debugger.IsAttached) { Trace.WriteLine($"RecordCount<{currenttype}>: {sb}"); }
@@ -978,7 +1042,7 @@ namespace Dapper.MoCrud
         //build update statement based on list on an entity
         private static void BuildUpdateSet<T>(T entityToUpdate, StringBuilder masterSb)
         {
-            StringBuilderCache(masterSb, $"{typeof(T).FullName}_BuildUpdateSet", sb =>
+            StringBuilderCache(masterSb, $"{TypeKey(typeof(T))}|BuildUpdateSet", sb =>
             {
                 var nonIdProps = GetUpdateableProperties(entityToUpdate).ToArray();
 
@@ -996,7 +1060,7 @@ namespace Dapper.MoCrud
         //build select clause based on list of properties skipping ones with the IgnoreSelect and NotMapped attribute
         private static void BuildSelect(StringBuilder masterSb, IEnumerable<PropertyInfo> props)
         {
-            StringBuilderCache(masterSb, $"{props.CacheKey()}_BuildSelect", sb =>
+            StringBuilderCache(masterSb, $"{props.CacheKey()}|BuildSelect", sb =>
             {
                 var propertyInfos = props as IList<PropertyInfo> ?? props.ToList();
                 var addedAny = false;
@@ -1059,7 +1123,7 @@ namespace Dapper.MoCrud
         //Not marked with [NotMapped]
         private static void BuildInsertValues<T>(StringBuilder masterSb)
         {
-            StringBuilderCache(masterSb, $"{typeof(T).FullName}_BuildInsertValues", sb =>
+            StringBuilderCache(masterSb, $"{TypeKey(typeof(T))}|BuildInsertValues", sb =>
             {
 
                 var props = GetScaffoldableProperties<T>().ToArray();
@@ -1095,7 +1159,7 @@ namespace Dapper.MoCrud
         //marked with [NotMapped]
         private static void BuildInsertParameters<T>(StringBuilder masterSb)
         {
-            StringBuilderCache(masterSb, $"{typeof(T).FullName}_BuildInsertParameters", sb =>
+            StringBuilderCache(masterSb, $"{TypeKey(typeof(T))}|BuildInsertParameters", sb =>
             {
                 var props = GetScaffoldableProperties<T>().ToArray();
 
@@ -1421,6 +1485,6 @@ internal static class TypeExtension
 
     public static string CacheKey(this IEnumerable<PropertyInfo> props)
     {
-        return string.Join(",", props.Select(p => p.DeclaringType.FullName + "." + p.Name).ToArray());
+        return string.Join(",", props.Select(p => p.DeclaringType.AssemblyQualifiedName + "." + p.Name).ToArray());
     }
 }

@@ -18,11 +18,13 @@ namespace Dapper.MoCrud
     {
         // Generic definitions used by the async interface fallbacks, see the sync counterparts in CrudHelper.cs
         private static readonly MethodInfo InsertAsyncDefinition =
-            ((Func<IDbConnection, object, IDbTransaction, int?, Task<object>>)InsertAsync<object, object>).Method.GetGenericMethodDefinition();
+            ((Func<IDbConnection, RuntimeTypeMarker, IDbTransaction, int?, Task<object>>)InsertAsync<object, RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
         private static readonly MethodInfo UpdateAsyncDefinition =
-            ((Func<IDbConnection, object, IDbTransaction, int?, CancellationToken?, Task<int>>)UpdateAsync<object>).Method.GetGenericMethodDefinition();
+            ((Func<IDbConnection, RuntimeTypeMarker, IDbTransaction, int?, CancellationToken?, Task<int>>)UpdateAsync<RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
         private static readonly MethodInfo UpdateAsyncWithPropertiesDefinition =
-            ((Func<IDbConnection, object, IEnumerable<string>, IDbTransaction, int?, CancellationToken?, Task<int>>)UpdateAsync<object>).Method.GetGenericMethodDefinition();
+            ((Func<IDbConnection, RuntimeTypeMarker, IEnumerable<string>, IDbTransaction, int?, CancellationToken?, Task<int>>)UpdateAsync<RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
+        private static readonly MethodInfo DeleteAsyncDefinition =
+            ((Func<IDbConnection, RuntimeTypeMarker, IDbTransaction, int?, Task<int>>)DeleteAsync<RuntimeTypeMarker>).Method.GetGenericMethodDefinition();
 
         /// <summary>
         /// <para>By default queries the table matching the class name asynchronously </para>
@@ -189,10 +191,9 @@ namespace Dapper.MoCrud
         /// <returns>The ID (primary key) of the newly inserted record if it is identity using the defined type, otherwise null</returns>
         public static async Task<TKey> InsertAsync<TKey, TEntity>(this IDbConnection connection, TEntity entityToInsert, IDbTransaction transaction = null, int? commandTimeout = null)
         {
-            if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
+            if (NeedsRuntimeTypeDispatch(entityToInsert))
             {
-                return await (Task<TKey>)InsertAsyncDefinition
-                    .MakeGenericMethod(typeof(TKey), entityToInsert.GetType())
+                return await (Task<TKey>)ForRuntimeType(InsertAsyncDefinition, entityToInsert.GetType(), typeof(TKey))
                     .Invoke(null, new object[] { connection, entityToInsert, transaction, commandTimeout });
             }
 
@@ -227,10 +228,9 @@ namespace Dapper.MoCrud
         /// <returns>The number of affected records</returns>
         public static async Task<int> UpdateAsync<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IDbTransaction transaction = null, int? commandTimeout = null, CancellationToken? token = null)
         {
-            if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method : https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
+            if (NeedsRuntimeTypeDispatch(entityToUpdate))
             {
-                return await (Task<int>)UpdateAsyncDefinition
-                   .MakeGenericMethod(entityToUpdate.GetType())
+                return await (Task<int>)ForRuntimeType(UpdateAsyncDefinition, entityToUpdate.GetType())
                    .Invoke(null, new object[] { connection, entityToUpdate, transaction, commandTimeout, token });
             }
             string sql = update(entityToUpdate);
@@ -256,10 +256,9 @@ namespace Dapper.MoCrud
         /// <returns>The number of affected records</returns>
         public static async Task<int> UpdateAsync<TEntity>(this IDbConnection connection, TEntity entityToUpdate, IEnumerable<string> properties, IDbTransaction transaction = null, int? commandTimeout = null, CancellationToken? token = null)
         {
-            if (typeof(TEntity).IsInterface) //FallBack to BaseType Generic Method: https://stackoverflow.com/questions/4101784/calling-a-generic-method-with-a-dynamic-type
+            if (NeedsRuntimeTypeDispatch(entityToUpdate))
             {
-                return await (Task<int>)UpdateAsyncWithPropertiesDefinition
-                    .MakeGenericMethod(entityToUpdate.GetType())
+                return await (Task<int>)ForRuntimeType(UpdateAsyncWithPropertiesDefinition, entityToUpdate.GetType())
                     .Invoke(null, new object[] { connection, entityToUpdate, properties, transaction, commandTimeout, token });
             }
 
@@ -284,6 +283,12 @@ namespace Dapper.MoCrud
         /// <returns>The number of records affected</returns>
         public static Task<int> DeleteAsync<T>(this IDbConnection connection, T entityToDelete, IDbTransaction transaction = null, int? commandTimeout = null)
         {
+            if (NeedsRuntimeTypeDispatch(entityToDelete))
+            {
+                return (Task<int>)ForRuntimeType(DeleteAsyncDefinition, entityToDelete.GetType())
+                    .Invoke(null, new object[] { connection, entityToDelete, transaction, commandTimeout });
+            }
+
             string sql = delete(entityToDelete);
 
             return connection.ExecuteAsync(sql, entityToDelete, transaction, commandTimeout);
@@ -411,7 +416,7 @@ namespace Dapper.MoCrud
             if (whereprops.Any())
             {
                 sb.Append(" where ");
-                BuildWhere<T>(sb, whereprops);
+                BuildWhere<T>(sb, whereprops, whereConditions);
             }
 
             if (Debugger.IsAttached)

@@ -191,6 +191,36 @@ namespace Dapper.MoCRUDTests
         public int Key2 { get; set; }
     }
 
+    //two entities mapped to different tables behind one base class, to exercise calls made through the base type
+    public abstract class PersonBase
+    {
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public int Age { get; set; }
+    }
+
+    [Table("Users")]
+    public class PersonInUsers : PersonBase
+    {
+    }
+
+    [Table("UserWithoutAutoIdentity")]
+    public class PersonWithoutIdentity : PersonBase
+    {
+    }
+
+    //collects the SQL that CrudHelper traces through SetLogger
+    public class CapturingLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Lines { get; } = new List<string>();
+        public IDisposable BeginScope<TState>(TState state) => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
+        {
+            Lines.Add(formatter(state, exception));
+        }
+    }
+
     #endregion
 
     public class Tests
@@ -762,10 +792,48 @@ namespace Dapper.MoCRUDTests
 
         public void TestChangeDialect()
         {
-            CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);
-            CrudHelper.GetDialect().IsEqualTo(CrudHelper.Dialect.SQLServer.ToString());
-            CrudHelper.SetDialect(CrudHelper.Dialect.PostgreSQL);
-            CrudHelper.GetDialect().IsEqualTo(CrudHelper.Dialect.PostgreSQL.ToString());
+            try
+            {
+                CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);
+                CrudHelper.GetDialect().IsEqualTo(CrudHelper.Dialect.SQLServer.ToString());
+                CrudHelper.SetDialect(CrudHelper.Dialect.PostgreSQL);
+                CrudHelper.GetDialect().IsEqualTo(CrudHelper.Dialect.PostgreSQL.ToString());
+            }
+            finally
+            {
+                //the dialect is process wide, leave it as the suite expects it
+                CrudHelper.SetDialect(_dbtype);
+            }
+        }
+
+        public void TestSetDialectClearsCachedSql()
+        {
+            //SQLite accepts both [bracket] and "quote" identifiers, so the SQL built for the other dialect still executes
+            if (_dbtype != CrudHelper.Dialect.SQLite) return;
+
+            var log = new CapturingLogger();
+            CrudHelper.SetLogger(log);
+            try
+            {
+                using (var connection = GetOpenConnection())
+                {
+                    connection.GetList<User>(new { Age = 1 }).ToList();
+                    log.Lines.Last().Contains("\"Users\"").IsTrue();
+                    log.Lines.Last().Contains("\"Age\"").IsTrue();
+
+                    //cached table, column and SQL fragments must be rebuilt with the new quoting
+                    CrudHelper.SetDialect(CrudHelper.Dialect.SQLServer);
+                    log.Lines.Clear();
+                    connection.GetList<User>(new { Age = 1 }).ToList();
+                    log.Lines.Last().Contains("[Users]").IsTrue();
+                    log.Lines.Last().Contains("[Age]").IsTrue();
+                }
+            }
+            finally
+            {
+                CrudHelper.SetLogger(null);
+                CrudHelper.SetDialect(_dbtype);
+            }
         }
 
 
@@ -1347,6 +1415,81 @@ namespace Dapper.MoCRUDTests
                 connection.RecordCount<User>().IsEqualTo(7);
 
                 connection.Execute("Delete from Users");
+            }
+        }
+
+        public void TestUpdateAndDeleteThroughBaseClassUseRuntimeType()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                var inUsers = new PersonInUsers { Name = "Base A", Age = 1 };
+                inUsers.Id = connection.Insert(inUsers).Value;
+                connection.Execute("insert into UserWithoutAutoIdentity (Id, Name, Age) values (777, 'Base B', 2)");
+
+                //both calls go through TEntity = PersonBase (columns from the base, table and key from the runtime type);
+                //the second must not reuse the SQL cached for the first
+                PersonBase a = inUsers;
+                PersonBase b = new PersonWithoutIdentity { Id = 777, Name = "Base B", Age = 2 };
+                a.Age = 11;
+                connection.Update(a).IsEqualTo(1);
+                b.Age = 22;
+                connection.Update(b).IsEqualTo(1);
+
+                connection.Get<PersonInUsers>(inUsers.Id).Age.IsEqualTo(11);
+                connection.Get<PersonWithoutIdentity>(777).Age.IsEqualTo(22);
+                connection.RecordCount<PersonInUsers>().IsEqualTo(1);
+                connection.RecordCount<PersonWithoutIdentity>().IsEqualTo(1);
+
+                connection.Delete(a).IsEqualTo(1);
+                connection.Delete(b).IsEqualTo(1);
+                connection.RecordCount<PersonInUsers>().IsEqualTo(0);
+                connection.RecordCount<PersonWithoutIdentity>().IsEqualTo(0);
+            }
+        }
+
+        public async Task TestDeleteUsingInterface()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                INameColumn user = new UserWithIName { Name = "Delete Me", Age = 1, ScheduledDayOff = DayOfWeek.Monday, CreatedDate = new DateTime(2000, 1, 1) };
+                ((UserWithIName)user).Id = connection.Insert(user).Value;
+                INameColumn city = new CityWithIName { Name = "Deleteville", Population = 1 };
+                connection.Insert<string, INameColumn>(city);
+
+                //the two entities map to different tables and keys, each delete must target its own
+                connection.Delete(user).IsEqualTo(1);
+                connection.Delete(city).IsEqualTo(1);
+                connection.RecordCount<User>(new { Name = "Delete Me" }).IsEqualTo(0);
+                connection.RecordCount<City>(new { Name = "Deleteville" }).IsEqualTo(0);
+
+                //reset the key first: a non zero Id makes Insert return the stale value instead of the new identity
+                ((UserWithIName)user).Id = 0;
+                ((UserWithIName)user).Id = connection.Insert(user).Value;
+                connection.Insert<string, INameColumn>(city);
+                (await connection.DeleteAsync(user)).IsEqualTo(1);
+                (await connection.DeleteAsync(city)).IsEqualTo(1);
+                connection.RecordCount<User>(new { Name = "Delete Me" }).IsEqualTo(0);
+                connection.RecordCount<City>(new { Name = "Deleteville" }).IsEqualTo(0);
+            }
+        }
+
+        public async Task TestNullWhereConditionsOnRecordCountAndDeleteList()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                connection.Insert(new User { Name = "NoDay1", Age = 1, ScheduledDayOff = null });
+                connection.Insert(new User { Name = "NoDay2", Age = 2, ScheduledDayOff = null });
+                connection.Insert(new User { Name = "Thursday", Age = 3, ScheduledDayOff = DayOfWeek.Thursday });
+
+                //null values must become "is null", as GetList already does
+                connection.RecordCount<User>(new { ScheduledDayOff = (DayOfWeek?)null }).IsEqualTo(2);
+                (await connection.RecordCountAsync<User>(new { ScheduledDayOff = (DayOfWeek?)null })).IsEqualTo(2);
+                connection.RecordCount<User>(new { ScheduledDayOff = DayOfWeek.Thursday }).IsEqualTo(1);
+
+                //the null and non-null forms share a filter type, so they must be cached separately
+                connection.DeleteList<User>(new { ScheduledDayOff = (DayOfWeek?)null }).IsEqualTo(2);
+                connection.DeleteList<User>(new { ScheduledDayOff = (DayOfWeek?)DayOfWeek.Thursday }).IsEqualTo(1);
+                connection.RecordCount<User>().IsEqualTo(0);
             }
         }
 
