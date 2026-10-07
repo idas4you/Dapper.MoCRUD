@@ -22,7 +22,7 @@ using Dapper.MoCrud;              // CrudHelper와 확장 메서드
 using Dapper.MoCrud.Attributes;   // [Table], [Key], [Column], ...
 ```
 
-모든 메서드는 `IDbConnection`의 확장 메서드이며 연결이 이미 열려 있어야 합니다. 모든 메서드가 선택 인자 `IDbTransaction transaction`과 `int? commandTimeout`을 받습니다. 예외는 `GetAll<T>()`와 `GetListAsync<T>()`로, 이 둘은 어느 것도 받지 않습니다.
+모든 메서드는 `IDbConnection`의 확장 메서드이며 연결이 이미 열려 있어야 합니다. 모든 메서드가 선택 인자 `IDbTransaction transaction`과 `int? commandTimeout`을 받습니다.
 
 ## 메서드
 
@@ -49,9 +49,9 @@ using Dapper.MoCrud.Attributes;   // [Table], [Key], [Column], ...
 
 비동기 – 같은 메서드에 `Async` 접미사가 붙고 `Task`를 반환합니다:
 
-`GetAsync`(두 오버로드), `GetListAsync`(두 오버로드 + `GetAll`을 대신하는 인자 없는 `GetListAsync<T>()`), `GetListPagedAsync`, `InsertAsync`(두 오버로드), `UpdateAsync`(두 오버로드, `CancellationToken? token` 추가), `DeleteAsync`(두 오버로드), `DeleteListAsync`(두 오버로드), `RecordCountAsync`(두 오버로드).
+`GetAsync`(두 오버로드), `GetAllAsync`(인자 없는 `GetListAsync<T>()`로도 호출 가능), `GetListAsync`(두 오버로드), `GetListPagedAsync`, `InsertAsync`(두 오버로드), `UpdateAsync`(두 오버로드, `CancellationToken? token` 추가), `DeleteAsync`(두 오버로드), `DeleteListAsync`(두 오버로드), `RecordCountAsync`(두 오버로드).
 
-한 가지 차이에 주의하세요. `GetListPagedAsync`의 선택 인자 순서는 `(pageNumber, rowsPerPage, conditions = "", parameters = null, orderby = "")`이고, 동기 `GetListPaged`는 `(pageNumber, rowsPerPage, conditions, orderby, parameters = null)`입니다. 명명된 인자를 쓰는 편이 안전합니다.
+한 가지 차이에 주의하세요. `GetListPagedAsync`의 선택 인자 순서는 `(pageNumber, rowsPerPage, conditions = "", parameters = null, orderby = "")`이고, 동기 `GetListPaged`는 `(pageNumber, rowsPerPage, conditions, orderby, parameters = null)`입니다. `parameters` 자리에 문자열을 넘기면 정렬이 조용히 무시되는 대신 `ArgumentException`이 발생합니다. 명명된 인자를 쓰는 편이 안전합니다.
 
 설정:
 
@@ -66,9 +66,9 @@ using Dapper.MoCrud.Attributes;   // [Table], [Key], [Column], ...
 
 - **테이블명** – 클래스명. `[Table("Name")]`으로 변경, `[Table("Name", Schema = "dbo")]`로 스키마 지정.
 - **컬럼명** – 속성명. `[Column("Name")]`으로 변경. where 객체의 속성명도 `[Column]`을 거쳐 매핑됩니다.
-- **기본 키** – `[Key]`가 붙은 모든 속성. 없으면 이름이 `Id`인 속성(대소문자 무시). `[Key]`가 여러 개면 복합 키.
-- **컬럼 대상** – 단순 타입 속성 전부(기본형, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `TimeSpan`, `byte[]`, enum과 그 nullable), `IConvertible` 구현 타입, `[Key]`/`[Column]`이 붙은 속성, `[Editable(true)]`로 명시한 속성. 그 밖의 복합 타입(리스트, 탐색 속성)은 제외됩니다.
-- **Insert**는 키를 제외합니다. 단 `[Required]`가 붙었거나 타입이 `Guid`/`string`이면 포함합니다. 비어 있는 `Guid` 키는 삽입 전에 순차 GUID로 채워집니다. `int`/`long` identity 키는 생성된 값을 읽어 반환하고, 미리 정한 키는 엔티티의 값을 그대로 반환합니다.
+- **기본 키** – `[Key]` 또는 `[ExplicitKey]`가 붙은 모든 속성. 없으면 이름이 `Id`인 속성(대소문자 무시). 키 속성이 여러 개면 복합 키.
+- **컬럼 대상** – 단순 타입 속성 전부(기본형, `string`, `decimal`, `Guid`, `DateTime`, `DateTimeOffset`, `TimeSpan`, `byte[]`, .NET 6 이상에서는 `DateOnly`/`TimeOnly`, enum과 그 nullable), `IConvertible` 구현 타입, `[Key]`/`[Column]`이 붙은 속성, `[Editable(true)]`로 명시한 속성. 그 밖의 복합 타입(리스트, 탐색 속성)은 제외됩니다.
+- **Insert**는 `[Key]`를 제외합니다. 단 `[Required]`가 붙었거나 타입이 `Guid`/`string`이면 포함하고, `[ExplicitKey]`는 항상 포함합니다. 비어 있는 `Guid` 키는 삽입 전에 순차 GUID로 채워집니다. 정수 키가 INSERT에 포함되지 않으면 엔티티가 어떤 값을 갖고 있든 DB가 생성한 identity 값을 읽어 반환하고, 키가 INSERT에 포함되면 엔티티의 값을 그대로 반환합니다.
 - **Update**는 키, `[ReadOnly(true)]`, `[IgnoreUpdate]`, `[NotMapped]`, `[Editable(false)]` 속성을 제외하고 키로 행을 찾습니다.
 - where 객체의 **null 값**은 `column is null`이 됩니다.
 
@@ -89,7 +89,7 @@ using Dapper.MoCrud.Attributes;   // [Table], [Key], [Column], ...
 | `[IgnoreInsert]` | 속성 | insert 제외 |
 | `[IgnoreUpdate]` | 속성 | update 제외 |
 | `[NotMapped]` | 속성 | 모든 SQL에서 제외 |
-| `[ExplicitKey]` | 속성 | 호환용으로만 선언되어 있고 `CrudHelper`는 아직 해석하지 않음. 직접 지정하는 키는 `[Key]` + `[Required]`를 사용 |
+| `[ExplicitKey]` | 속성 | 값을 직접 지정하는 기본 키. 항상 insert에 포함되고, 조회 기준이 되며, update에서는 갱신되지 않음. `[Key]` + `[Required]`와 동일 |
 
 ## 예제
 
@@ -175,7 +175,7 @@ Guid guid  = connection.Insert<Guid, GuidEntity>(new GuidEntity { Name = "x" });
 string key = connection.Insert<string, City>(new City { Name = "Morgantown", Population = 31000 });
 ```
 
-직접 지정하는 키는 `[Key]`와 `[Required]`를 함께 붙여야 합니다(`Guid`/`string` 제외). 그렇지 않으면 키 컬럼이 insert에서 빠집니다.
+직접 지정하는 키는 `[ExplicitKey]`를 붙이거나(`[Key]` + `[Required]`도 동일, `Guid`/`string`은 제외) 해야 합니다. 그렇지 않으면 키 컬럼이 insert에서 빠지고 DB가 생성한 identity 값이 반환됩니다.
 
 ### Update
 
@@ -268,7 +268,7 @@ CrudHelper.SetTableNameResolver(resolver);
 CrudHelper.SetColumnNameResolver(resolver);
 ```
 
-생성되는 select는 속성에 `[Column]`이 있을 때만 컬럼을 속성명으로 별칭 처리합니다. 리졸버가 컬럼명을 바꾸는 경우 결과가 매핑되려면 그에 맞는 `[Column]` 어트리뷰트(또는 Dapper의 `MatchNamesWithUnderscores`)가 필요합니다.
+리졸버가 돌려준 컬럼명이 속성명과 다르면 생성되는 select가 자동으로 속성명 별칭을 붙입니다(`colstringstrangeword as [StrangeWord]`). 따라서 추가 설정 없이 결과가 매핑됩니다.
 
 ## 로깅
 

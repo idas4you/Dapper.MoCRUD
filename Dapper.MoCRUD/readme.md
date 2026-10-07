@@ -105,7 +105,7 @@ int count = connection.RecordCount<User>("where Age > @Age", new { Age = 20 });
 ```csharp
 var user  = await connection.GetAsync<User>(1);
 var users = await connection.GetListAsync<User>(new { Age = 30 });
-var all   = await connection.GetListAsync<User>();          // async GetAll
+var all   = await connection.GetAllAsync<User>();
 int? id   = await connection.InsertAsync(new User { Name = "Eve", Age = 28 });
 await connection.UpdateAsync(user, token: cancellationToken);
 await connection.DeleteAsync(user);
@@ -131,7 +131,7 @@ The attributes live in `Dapper.MoCrud.Attributes`; the same-named attributes fro
 | `[IgnoreInsert]` | property | Excluded from insert |
 | `[IgnoreUpdate]` | property | Excluded from update |
 | `[NotMapped]` | property | Excluded from all SQL |
-| `[ExplicitKey]` | property | Declared for compatibility only, not evaluated yet; use `[Key]` + `[Required]` |
+| `[ExplicitKey]` | property | Key you assign yourself: always inserted, never updated (same as `[Key]` + `[Required]`) |
 
 ## Dialects
 
