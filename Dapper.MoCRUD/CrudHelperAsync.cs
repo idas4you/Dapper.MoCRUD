@@ -128,7 +128,24 @@ namespace Dapper.MoCrud
         /// <returns>Gets a list of all entities</returns>
         public static Task<IEnumerable<T>> GetListAsync<T>(this IDbConnection connection)
         {
-            return connection.GetListAsync<T>(new { });
+            return connection.GetAllAsync<T>();
+        }
+
+        /// <summary>
+        /// <para>Gets every record of the table matching the class name asynchronously</para>
+        /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
+        /// <para>Supports transaction and command timeout</para>
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="connection"></param>
+        /// <param name="transaction"></param>
+        /// <param name="commandTimeout"></param>
+        /// <returns>Gets a list of all entities</returns>
+        public static Task<IEnumerable<T>> GetAllAsync<T>(this IDbConnection connection, IDbTransaction transaction = null, int? commandTimeout = null)
+        {
+            var sql = getList<T>("");
+
+            return connection.QueryAsync<T>(sql, null, transaction, commandTimeout);
         }
 
         /// <summary>

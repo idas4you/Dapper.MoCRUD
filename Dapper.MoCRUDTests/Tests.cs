@@ -191,6 +191,45 @@ namespace Dapper.MoCRUDTests
         public int Key2 { get; set; }
     }
 
+    //a key assigned by the caller: inserted as given, used for lookups, never part of an update's SET
+    [Table("UserWithoutAutoIdentity")]
+    public class UserWithExplicitKey
+    {
+        [ExplicitKey]
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public int Age { get; set; }
+    }
+
+    //maps onto StrangeColumnNames through a resolver instead of [Column] attributes
+    [Table("StrangeColumnNames")]
+    public class StrangeViaResolver
+    {
+        [Key]
+        public int ItemId { get; set; }
+        public string Word { get; set; }
+        public string StrangeWord { get; set; }
+        public string KeywordedProperty { get; set; }
+    }
+
+    public class StrangeColumnResolver : CrudHelper.ColumnNameResolver
+    {
+        public override string ResolveColumnName(System.Reflection.PropertyInfo propertyInfo)
+        {
+            //StrangeWord lives in the colstringstrangeword column; everything else keeps its name
+            return propertyInfo.Name == "StrangeWord" ? CrudHelper.Encapsulate("colstringstrangeword") : base.ResolveColumnName(propertyInfo);
+        }
+    }
+
+#if NET6_0_OR_GREATER
+    public class WithDateOnly
+    {
+        public int Id { get; set; }
+        public DateOnly Day { get; set; }
+        public TimeOnly? Time { get; set; }
+    }
+#endif
+
     //two entities mapped to different tables behind one base class, to exercise calls made through the base type
     public abstract class PersonBase
     {
@@ -1659,6 +1698,73 @@ namespace Dapper.MoCRUDTests
                 connection.Execute("Delete from UserWithoutAutoIdentity");
             }
         }
+
+        public async Task TestExplicitKey()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                var entity = new UserWithExplicitKey { Id = 4242, Name = "Explicit", Age = 10 };
+                connection.Insert(entity).IsEqualTo(4242);
+                connection.Get<UserWithExplicitKey>(4242).Name.IsEqualTo("Explicit");
+
+                //the key is the lookup column and must not be part of the SET list
+                entity.Age = 11;
+                connection.Update(entity).IsEqualTo(1);
+                connection.Update(entity, new[] { "Id", "Name" }).IsEqualTo(1);
+                connection.Get<UserWithExplicitKey>(4242).Age.IsEqualTo(11);
+                connection.RecordCount<UserWithExplicitKey>(new { Id = 4242 }).IsEqualTo(1);
+
+                connection.Delete(entity).IsEqualTo(1);
+                (await connection.InsertAsync(new UserWithExplicitKey { Id = 4243, Name = "Async", Age = 1 })).IsEqualTo(4243);
+                connection.Delete<UserWithExplicitKey>(4243).IsEqualTo(1);
+                connection.RecordCount<UserWithExplicitKey>().IsEqualTo(0);
+            }
+        }
+
+        public async Task TestGetAllWithinTransaction()
+        {
+            using (var connection = GetOpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                connection.Insert(new User { Name = "InTransaction", Age = 1 }, transaction);
+                connection.GetAll<User>(transaction).Count().IsEqualTo(1);
+                (await connection.GetAllAsync<User>(transaction)).Count().IsEqualTo(1);
+                (await connection.GetListAsync<User>()).Count().IsEqualTo(1);
+                transaction.Rollback();
+            }
+        }
+
+        public void TestColumnResolverAliasesSelect()
+        {
+            CrudHelper.SetColumnNameResolver(new StrangeColumnResolver());
+            try
+            {
+                using (var connection = GetOpenConnection())
+                {
+                    var id = connection.Insert(new StrangeViaResolver { Word = "word", StrangeWord = "strange", KeywordedProperty = "kw" }).Value;
+
+                    //without an alias the colstringstrangeword column would not map back to StrangeWord
+                    var row = connection.Get<StrangeViaResolver>(id);
+                    row.StrangeWord.IsEqualTo("strange");
+                    row.Word.IsEqualTo("word");
+                    connection.GetList<StrangeViaResolver>(new { StrangeWord = "strange" }).Single().ItemId.IsEqualTo(id);
+                    connection.Delete<StrangeViaResolver>(id).IsEqualTo(1);
+                }
+            }
+            finally
+            {
+                CrudHelper.SetColumnNameResolver(new CrudHelper.ColumnNameResolver());
+            }
+        }
+
+#if NET6_0_OR_GREATER
+        public void TestDateOnlyAndTimeOnlyAreColumns()
+        {
+            var columns = CrudHelper.GetScaffoldableProperties<WithDateOnly>().Select(p => p.Name).ToList();
+            columns.Contains("Day").IsTrue();
+            columns.Contains("Time").IsTrue();
+        }
+#endif
 
         public void TestGetListNullableWhere()
         {

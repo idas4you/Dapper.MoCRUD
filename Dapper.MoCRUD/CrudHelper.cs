@@ -355,11 +355,21 @@ namespace Dapper.MoCrud
             return sql;
         }
 
-        public static IEnumerable<T> GetAll<T>(this IDbConnection connection)
+        /// <summary>
+        /// <para>Gets every record of the table matching the class name</para>
+        /// <para>-Table name can be overridden by adding an attribute on your class [Table("YourTableName")]</para>
+        /// <para>Supports transaction and command timeout</para>
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="connection"></param>
+        /// <param name="transaction"></param>
+        /// <param name="commandTimeout"></param>
+        /// <returns>Gets a list of all entities</returns>
+        public static IEnumerable<T> GetAll<T>(this IDbConnection connection, IDbTransaction transaction = null, int? commandTimeout = null)
         {
             var sql = getList<T>("");
 
-            return connection.Query<T>(sql);
+            return connection.Query<T>(sql, null, transaction, true, commandTimeout);
         }
 
         /// <summary>
@@ -1079,9 +1089,11 @@ namespace Dapper.MoCrud
 
                     if (addedAny)
                         sb.Append(",");
-                    sb.Append(GetColumnName(property));
-                    //if there is a custom column name add an "as customcolumnname" to the item so it maps properly
-                    if (property.GetCustomAttributes(true).SingleOrDefault(attr => attr.GetType().Name == typeof(ColumnAttribute).Name) != null)
+                    var columnName = GetColumnName(property);
+                    sb.Append(columnName);
+                    //when the column name differs from the property name (a [Column] attribute or a custom
+                    //resolver) alias it back to the property name so that Dapper maps the result
+                    if (columnName != property.Name && columnName != Encapsulate(property.Name))
                         sb.Append(" as " + Encapsulate(property.Name));
                     addedAny = true;
                 }
@@ -1133,18 +1145,19 @@ namespace Dapper.MoCrud
         private static bool IsInsertedColumn(PropertyInfo property)
         {
             var attributes = property.GetCustomAttributes(true);
-            var isRequired = attributes.Any(attr => attr.GetType().Name == typeof(RequiredAttribute).Name);
+            //a [Required] or [ExplicitKey] key is assigned by the caller, so it is inserted like any other column
+            var isAssignedKey = attributes.Any(attr => attr.GetType().Name == typeof(RequiredAttribute).Name || attr.GetType().Name == typeof(ExplicitKeyAttribute).Name);
 
             if (property.PropertyType != typeof(Guid) && property.PropertyType != typeof(string)
                   && attributes.Any(attr => attr.GetType().Name == typeof(KeyAttribute).Name)
-                  && !isRequired)
+                  && !isAssignedKey)
                 return false;
             if (attributes.Any(attr =>
                 attr.GetType().Name == typeof(IgnoreInsertAttribute).Name ||
                 attr.GetType().Name == typeof(NotMappedAttribute).Name ||
                 attr.GetType().Name == typeof(ReadOnlyAttribute).Name && IsReadOnly(property)))
                 return false;
-            if (property.Name.Equals("Id", StringComparison.OrdinalIgnoreCase) && !isRequired && property.PropertyType != typeof(Guid))
+            if (property.Name.Equals("Id", StringComparison.OrdinalIgnoreCase) && !isAssignedKey && property.PropertyType != typeof(Guid))
                 return false;
 
             return true;
@@ -1255,8 +1268,8 @@ namespace Dapper.MoCrud
             var updateableProperties = GetScaffoldableProperties<T>();
             //remove ones with ID
             updateableProperties = updateableProperties.Where(p => !p.Name.Equals("Id", StringComparison.OrdinalIgnoreCase));
-            //remove ones with key attribute
-            updateableProperties = updateableProperties.Where(p => p.GetCustomAttributes(true).Any(attr => attr.GetType().Name == typeof(KeyAttribute).Name) == false);
+            //remove ones with key or explicit key attribute
+            updateableProperties = updateableProperties.Where(p => p.GetCustomAttributes(true).Any(attr => attr.GetType().Name == typeof(KeyAttribute).Name || attr.GetType().Name == typeof(ExplicitKeyAttribute).Name) == false);
             //remove ones that are readonly
             updateableProperties = updateableProperties.Where(p => p.GetCustomAttributes(true).Any(attr => (attr.GetType().Name == typeof(ReadOnlyAttribute).Name) && IsReadOnly(p)) == false);
             //remove ones with IgnoreUpdate attribute
@@ -1279,7 +1292,8 @@ namespace Dapper.MoCrud
         //For Get(id) and Delete(id) we don't have an entity, just the type so this method is used
         public static IEnumerable<PropertyInfo> GetIdProperties(Type type)
         {
-            var tp = type.GetProperties().Where(p => p.GetCustomAttributes(true).Any(attr => attr.GetType().Name == typeof(KeyAttribute).Name)).ToList();
+            //[ExplicitKey] marks a key whose value the caller assigns; it is a key for every lookup and is always inserted
+            var tp = type.GetProperties().Where(p => p.GetCustomAttributes(true).Any(attr => attr.GetType().Name == typeof(KeyAttribute).Name || attr.GetType().Name == typeof(ExplicitKeyAttribute).Name)).ToList();
             return tp.Any() ? tp : type.GetProperties().Where(p => p.Name.Equals("Id", StringComparison.OrdinalIgnoreCase));
         }
 
@@ -1480,7 +1494,11 @@ internal static class TypeExtension
                                    typeof(DateTime),
                                    typeof(DateTimeOffset),
                                    typeof(TimeSpan),
-                                   typeof(byte[])
+                                   typeof(byte[]),
+#if NET6_0_OR_GREATER
+                                   typeof(DateOnly),
+                                   typeof(TimeOnly),
+#endif
                                };
         return simpleTypes.Contains(type) || type.IsEnum;
     }
