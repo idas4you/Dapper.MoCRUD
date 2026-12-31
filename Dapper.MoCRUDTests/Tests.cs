@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Collections.Generic;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Data.SQLite;
 using MySql.Data.MySqlClient;
@@ -246,6 +247,16 @@ namespace Dapper.MoCRUDTests
     [Table("UserWithoutAutoIdentity")]
     public class PersonWithoutIdentity : PersonBase
     {
+    }
+
+    //keyed by a nullable column, so that the key itself can be null
+    [Table("Users")]
+    public class UserKeyedByDayOff
+    {
+        [Key]
+        public int? ScheduledDayOff { get; set; }
+        public string Name { get; set; }
+        public int Age { get; set; }
     }
 
     //collects the SQL that CrudHelper traces through SetLogger
@@ -1591,6 +1602,53 @@ namespace Dapper.MoCRUDTests
                 connection.DeleteList<User>(new { ScheduledDayOff = (DayOfWeek?)null }).IsEqualTo(2);
                 connection.DeleteList<User>(new { ScheduledDayOff = (DayOfWeek?)DayOfWeek.Thursday }).IsEqualTo(1);
                 connection.RecordCount<User>().IsEqualTo(0);
+            }
+        }
+
+        public async Task TestNullKeyDoesNotLeakIntoLaterUpdatesAndDeletes()
+        {
+            using (var connection = GetOpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                connection.Execute("Delete from Users", null, transaction);
+                connection.Insert(new User { Name = "NoDay", Age = 1, ScheduledDayOff = null }, transaction);
+                connection.Insert(new User { Name = "Thursday", Age = 2, ScheduledDayOff = DayOfWeek.Thursday }, transaction);
+                var thursday = (int)DayOfWeek.Thursday;
+                Func<int?, string> nameOf = day => connection.GetList<UserKeyedByDayOff>(new { ScheduledDayOff = day }, transaction).Single().Name;
+
+                //the null key goes first each time: its "is null" SQL must not be reused for the key that has a value
+                (await connection.UpdateAsync(new UserKeyedByDayOff { ScheduledDayOff = null, Name = "NoDay1", Age = 1 }, transaction)).IsEqualTo(1);
+                (await connection.UpdateAsync(new UserKeyedByDayOff { ScheduledDayOff = thursday, Name = "Thursday1", Age = 2 }, transaction)).IsEqualTo(1);
+                nameOf(null).IsEqualTo("NoDay1");
+                nameOf(thursday).IsEqualTo("Thursday1");
+
+                var properties = new[] { "Name" };
+                (await connection.UpdateAsync(new UserKeyedByDayOff { ScheduledDayOff = null, Name = "NoDay2" }, properties, transaction)).IsEqualTo(1);
+                (await connection.UpdateAsync(new UserKeyedByDayOff { ScheduledDayOff = thursday, Name = "Thursday2" }, properties, transaction)).IsEqualTo(1);
+                nameOf(null).IsEqualTo("NoDay2");
+                nameOf(thursday).IsEqualTo("Thursday2");
+
+                (await connection.DeleteAsync(new UserKeyedByDayOff { ScheduledDayOff = null }, transaction)).IsEqualTo(1);
+                (await connection.DeleteAsync(new UserKeyedByDayOff { ScheduledDayOff = thursday }, transaction)).IsEqualTo(1);
+
+                transaction.Rollback();
+            }
+        }
+
+        public async Task TestUpdateAsyncHonoursCancelledToken()
+        {
+            using (var connection = GetOpenConnection())
+            {
+                var user = new User { Name = "Before", Age = 10 };
+                user.Id = connection.Insert(user).Value;
+                user.Name = "After";
+                var cancelled = new CancellationToken(true);
+
+                await AssertThrowsAsync<OperationCanceledException>(() => connection.UpdateAsync(user, token: cancelled));
+                await AssertThrowsAsync<OperationCanceledException>(() => connection.UpdateAsync(user, new[] { "Name" }, token: cancelled));
+
+                connection.Get<User>(user.Id).Name.IsEqualTo("Before");
+                connection.Delete<User>(user.Id);
             }
         }
 
