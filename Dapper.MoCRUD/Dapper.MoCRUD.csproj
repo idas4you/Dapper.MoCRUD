@@ -11,6 +11,7 @@
 		<Authors>idas4you</Authors>
 		<PackageId>MoCrud.Dapper</PackageId>
 		<Title>Dapper.MoCrud</Title>
+		<Description>Simple CRUD extension methods for Dapper: Get, GetAll, GetList, GetListPaged, Insert, Update, Delete, DeleteList and RecordCount, each with an async version. Works by convention, with optional attributes to map tables, keys and columns. Supports SQL Server, PostgreSQL, MySQL, SQLite, Oracle and DB2.</Description>
 		<PackageReadmeFile>readme.md</PackageReadmeFile>
 	</PropertyGroup>
 
