@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<Version>1.1.66</Version>
+		<AssemblyName>Dapper.MoCrud</AssemblyName>
+		<Version>1.2.0</Version>
 		<TargetFrameworks>net8.0;netstandard2.0</TargetFrameworks>
 		<PackageProjectUrl>https://github.com/idas4you/Dapper.moCRUD</PackageProjectUrl>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>
